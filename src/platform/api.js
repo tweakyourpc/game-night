@@ -41,6 +41,7 @@ GN.api = (function () {
     replay: [2, function (t, id) { return GN.replay.build(t, id); }],
     adminSettings: [1, function (t) { return GN.admin.settings(t); }],
     adminSet: [3, function (t, k, v) { return GN.admin.setSetting(t, k, v); }],
+    adminDeleteTable: [2, function (t, id) { return GN.admin.deleteTable(t, id); }],
     adminMember: [3, function (t, id, change) { return GN.admin.setMember(t, id, change); }],
   };
 

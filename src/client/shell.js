@@ -477,6 +477,24 @@
         return el('li', { class: 'gn-member' }, el('strong', null, m.name), m.role === 'admin' ? el('span', { class: 'gn-tag' }, 'admin') : null,
           el('div', { class: 'gn-row' }, pin, setPin, remove));
       })));
+      wrap.appendChild(el('h3', null, 'Tables'));
+      var manageable = lb.tables.slice().sort(function (a, b) { return b.updated - a.updated; });
+      wrap.appendChild(manageable.length ? el('ul', { class: 'gn-list' }, manageable.map(function (t) {
+        var deleteButton = t.status === 'playing' ? el('span', { class: 'gn-tag' }, 'Active game') : el('button', { class: 'gn-btn gn-quiet gn-danger', onclick: function (e) {
+          var btn = e.currentTarget;
+          GNC.confirm('Delete “' + t.title + '”?', 'The table, its seats and invite link will be removed. Completed match history is kept. Active games cannot be deleted.', 'Delete table').then(function (yes) {
+            if (!yes) return;
+            busy(btn, GNC.call('adminDeleteTable', GNC.session.token(), t.id)).then(function (r) {
+              if (!r.ok) return showError(r);
+              GNC.toast('Table deleted.', 'good');
+              refreshLobby();
+            });
+          });
+        } }, 'Delete');
+        return el('li', { class: 'gn-admin-row' },
+          el('div', null, el('strong', null, t.title), el('p', { class: 'gn-help' }, t.game_name + ' · hosted by ' + t.host + ' · ' + (t.status === 'playing' ? 'in progress' : 'open') + ' · updated ' + GNC.when(t.updated))),
+          deleteButton);
+      })) : el('p', { class: 'gn-help' }, 'No tables to manage.'));
     });
     return wrap;
   }

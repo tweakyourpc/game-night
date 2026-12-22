@@ -40,6 +40,17 @@ GN.admin = (function () {
         return { ok: true, key: key, value: clean };
       });
     },
+    deleteTable: function (token, tableId) {
+      return adminLocked(token, function () {
+        if (!GN.util.isId(tableId)) GN.fail('Table not found.', 'NOT_FOUND');
+        var table = GN.deps.store.get('Tables', tableId);
+        if (!table) GN.fail('That table has already been deleted.', 'NOT_FOUND');
+        if (table.status === 'playing') GN.fail('An active game cannot be deleted. Finish or end it first.', 'PLAYING');
+        GN.sync.invalidate('t:' + tableId);
+        GN.deps.store.remove('Tables', tableId);
+        return { ok: true, id: tableId };
+      });
+    },
     /** change = {name?, role?, removed?, pin?} */
     setMember: function (token, memberId, change) {
       return adminLocked(token, function (me) {

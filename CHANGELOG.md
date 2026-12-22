@@ -2,9 +2,11 @@
 
 ## Unreleased
 
+- Add Fleetwood, a private-fleet ocean search game on the classic 10×10 grid with five ships.
+- Allow admins to delete non-playing tables from the lobby while keeping completed match history.
 - Add five games: Chess (full rules, promotion choice, threefold repetition and fifty-move draws), Reversi, Mancala, Sea Battle and Crazy Eights.
 - Add Ultimate Tic-tac-toe as a table option.
-- Add computer opponents at three levels for every game, one to three of them where a game seats more than two, and a Hint button on your own turn. Computer tables may now change game and level.
+- Add computer opponents at three levels for every game except Fleetwood, one to three of them where a game seats more than two, and a Hint button on your own turn. Computer tables may now change game and level.
 - Show your own move at once and confirm it with the server; a refused move goes back where it was.
 - Rebuild the lobby around choosing a game, fold table settings away during play, and end games with a result card and one-tap Play again.
 - Redraw the boards: falling discs behind a real grid, drag and drop for Chess and Checkers, drawn X and O, lines in player colors, a Fivefold scorecard that fits one screen.

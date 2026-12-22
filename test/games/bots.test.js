@@ -5,12 +5,15 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { LEVELS, random, duel, playsLegally, beats, world } = require('../support/duel.js');
 
-test('every game has a computer opponent, described in the catalogue', () => {
+test('every game but Fleetwood has a computer opponent, described in the catalogue', () => {
   const w = world();
   const catalog = w.call('lobby', w.tokens.Ann).lobby.catalog.filter((g) => GN.NAMES.games[g.id]);
-  assert.equal(catalog.length, 11);
+  assert.equal(catalog.length, 12);
   assert.deepEqual(catalog.map((g) => g.id), Object.keys(GN.NAMES.games), 'shelf order');
-  catalog.forEach((g) => assert.equal(g.computer.max, g.players.max - 1, g.id));
+  catalog.forEach((g) => {
+    if (g.id === 'fleetwood') assert.ok(!g.computer, 'Fleetwood is for two people');
+    else assert.equal(g.computer.max, g.players.max - 1, g.id);
+  });
 });
 
 // chess, checkers and reversi: see their own bots.*.test.js files

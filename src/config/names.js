@@ -12,6 +12,7 @@ GN.NAMES = {
     chess: 'Chess',
     eights: 'Crazy Eights',
     seabattle: 'Sea Battle',
+    fleetwood: 'Fleetwood',
     fourinarow: 'Four in a Row',
     checkers: 'Checkers',
     reversi: 'Reversi',
