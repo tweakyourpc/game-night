@@ -11,8 +11,8 @@
   var LABELS = { ones: 'Ones', twos: 'Twos', threes: 'Threes', fours: 'Fours', fives: 'Fives', sixes: 'Sixes',
     threeKind: 'Three of a Kind', fourKind: 'Four of a Kind', fullHouse: 'Full House', smallStraight: 'Small Straight',
     largeStraight: 'Large Straight', fiveKind: 'Five of a Kind', chance: 'Chance' };
-  var HINTS = { threeKind: 'sum of all dice', fourKind: 'sum of all dice', fullHouse: '25', smallStraight: '30',
-    largeStraight: '40', fiveKind: '50', chance: 'sum of all dice' };
+  var HINTS = { threeKind: 'adds all dice', fourKind: 'adds all dice', fullHouse: '25', smallStraight: '30',
+    largeStraight: '40', fiveKind: '50', chance: 'adds all dice' };
   var PIPS = { 1: [[50, 50]], 2: [[28, 28], [72, 72]], 3: [[28, 28], [50, 50], [72, 72]], 4: [[28, 28], [72, 28], [28, 72], [72, 72]],
     5: [[28, 28], [72, 28], [50, 50], [28, 72], [72, 72]], 6: [[28, 26], [72, 26], [28, 50], [72, 50], [28, 74], [72, 74]] };
   var CSS = [
@@ -37,11 +37,14 @@
     '.ff-settle svg { animation: ff-settle .35s cubic-bezier(.2,1.6,.4,1); }',
     '@keyframes ff-settle { from { transform: scale(1.25) rotate(-12deg); } to { transform: none; } }',
     '.ff-rollrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: center; color: var(--gn-table-text); font-family: var(--gn-font-ui); }',
-    '.ff-card { width: 100%; overflow-x: auto; background: var(--gn-surface); color: var(--gn-surface-text); border-radius: var(--gn-radius); box-shadow: var(--gn-shadow); }',
+    '.ff-rollrow > span, .ff-rollrow > strong { padding: 5px 12px; border-radius: 99px; background: rgba(20,12,6,.72); color: #fff; }',
+    '.ff-card { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 12px; align-items: start; }',
+    '.ff-half { overflow-x: auto; background: var(--gn-surface); color: var(--gn-surface-text); border-radius: var(--gn-radius); box-shadow: var(--gn-shadow); }',
+    '@media (min-width: 701px) { .ff-card th, .ff-card td { height: 35px; box-sizing: border-box; } }',
     '.ff-card table { width: 100%; border-collapse: collapse; font-family: var(--gn-font-ui); font-size: .95rem; }',
-    '.ff-card th, .ff-card td { padding: 6px 8px; border-bottom: 1px solid var(--gn-line); text-align: center; }',
+    '.ff-card th, .ff-card td { padding: 3px 8px; border-bottom: 1px solid var(--gn-line); text-align: center; }',
     '.ff-card th[scope=row] { text-align: left; font-weight: 600; white-space: nowrap; }',
-    '.ff-card th[scope=row] small { display: block; font-weight: 400; color: var(--gn-muted); font-size: .78rem; }',
+    '.ff-card th[scope=row] small { margin-left: 7px; font-weight: 400; color: var(--gn-muted); font-size: .78rem; }',
     '.ff-card thead th { position: sticky; top: 0; background: var(--gn-surface-alt); }',
     '.ff-card .ff-turn { box-shadow: inset 0 -3px 0 var(--gn-highlight); }',
     '.ff-card .ff-sub td, .ff-card .ff-sub th { background: var(--gn-surface-alt); font-weight: 700; }',
@@ -193,11 +196,11 @@
       var newestKey = newest ? newest.player + ':' + newest.category : null;
       var flash = newestKey && newestKey !== flashedScore;
       flashedScore = newestKey;
-      var head = el('tr', null, el('th', { scope: 'col' }, 'Box'), players.map(function (id) {
+      var head = function (title) { return el('tr', null, el('th', { scope: 'col', style: { textAlign: 'left' } }, title), players.map(function (id) {
         var p = person(id);
         return el('th', { scope: 'col', class: v.current === id ? 'ff-turn' : '' },
           el('span', { class: 'gn-seat-chip', style: { background: p.color, color: p.text, display: 'inline-grid', width: '22px', height: '22px', marginRight: '4px' }, 'aria-hidden': 'true' }, p.symbol), p.name);
-      }));
+      })); };
       var rows = [];
       var line = function (cat) {
         return el('tr', null, el('th', { scope: 'row' }, LABELS[cat], HINTS[cat] ? el('small', null, HINTS[cat]) : null), players.map(function (id) {
@@ -207,7 +210,7 @@
           if (id === v.current && v.potential && v.potential[cat] !== undefined) {
             var pts = v.potential[cat];
             if (id === api.me && myTurn()) {
-              return el('td', null, el('button', { class: 'ff-pick' + (pts ? '' : ' ff-zero'), onclick: function () { doScore(cat, pts); },
+              return el('td', null, el('button', { class: 'ff-pick' + (pts ? '' : ' ff-zero'), 'data-cat': cat, onclick: function () { doScore(cat, pts); },
                 'aria-label': 'Score ' + LABELS[cat] + ' for ' + pts + (pts ? '' : ', a zero') }, String(pts)));
             }
             return el('td', { class: 'ff-ghost', 'aria-label': 'possible ' + pts }, String(pts));
@@ -221,9 +224,12 @@
         var t = v.totals[id];
         return el('td', null, t.bonus ? '+' + t.bonus : el('span', { class: 'ff-ghost' }, (63 - t.upper) + ' to go'));
       })));
+      var upper = rows; rows = [];
       LOWER.forEach(function (c) { rows.push(line(c)); });
       rows.push(el('tr', { class: 'ff-total' }, el('th', { scope: 'row' }, 'Total'), players.map(function (id) { return el('td', null, el('b', null, String(v.totals[id].total))); })));
-      card.appendChild(el('table', null, el('caption', { class: 'gn-sr' }, 'Scorecard'), el('thead', null, head), el('tbody', null, rows)));
+      [['Numbers', upper], ['Combinations', rows]].forEach(function (half) {
+        card.appendChild(el('div', { class: 'ff-half' }, el('table', null, el('caption', { class: 'gn-sr' }, 'Scorecard: ' + half[0].toLowerCase()), el('thead', null, head(half[0])), el('tbody', null, half[1]))));
+      });
     }
 
     function render() {
@@ -255,6 +261,11 @@
         if (prev && prev.rev < m.rev && v.lastScore && v.lastScore.player !== api.me && (!prev.view.lastScore || prev.view.lastScore.round !== v.lastScore.round || prev.view.lastScore.player !== v.lastScore.player)) {
           live.textContent = person(v.lastScore.player).name + ' scored ' + v.lastScore.points + ' for ' + LABELS[v.lastScore.category] + '.';
         }
+      },
+      hint: function (a) {
+        if (a.type === 'score') { GNC.point(card.querySelector('[data-cat="' + a.category + '"]')); api.announce('Try scoring ' + LABELS[a.category] + '.'); return; }
+        if (v.dice && a.hold) { hold = a.hold.map(Boolean); saveHold(); renderDice(false); api.toast(hold.some(Boolean) ? 'Hold these dice and roll again.' : 'Roll all five again.', 'info'); }
+        GNC.point(rollRow.querySelector('button'));
       },
       destroy: function () { tumble(false); },
     };

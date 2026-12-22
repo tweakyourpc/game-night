@@ -11,13 +11,14 @@
   var COLS_LABEL = 'ABCDEFGHIJ';
   var CSS = [
     '.dt { display: grid; gap: 10px; justify-items: center; }',
-    '.dt-frame { width: min(100%, 560px); padding: 8px; border-radius: var(--gn-radius); background: var(--gn-tex-surface); background-color: var(--gn-surface); box-shadow: var(--gn-frame); }',
+    '.dt-frame { box-sizing: border-box; width: var(--gn-board); padding: 8px; border-radius: var(--gn-radius); background: var(--gn-tex-surface); background-color: var(--gn-surface); box-shadow: var(--gn-frame); }',
     '.dt-board { position: relative; width: 100%; }',
     '.dt-board svg { display: block; width: 100%; height: auto; }',
     '.dt-dot { fill: var(--gn-surface-text); }',
     '.dt-guide { stroke: var(--gn-line); stroke-width: .04; stroke-dasharray: .08 .12; }',
-    '.dt-line { stroke: var(--gn-surface-text); stroke-width: .12; stroke-linecap: round; }',
-    '.dt-line.dt-last { stroke: var(--gn-accent); }',
+    '.dt-under { stroke: var(--gn-surface-text); stroke-width: .15; stroke-linecap: round; }',
+    '.dt-line { stroke-width: .09; stroke-linecap: round; }',
+    '.dt-halo { stroke: var(--gn-highlight); stroke-width: .26; stroke-linecap: round; opacity: .75; }',
     '.dt-new { stroke-dasharray: 1.2; stroke-dashoffset: 1.2; animation: dt-draw .35s ease-out forwards; }',
     '@keyframes dt-draw { to { stroke-dashoffset: 0; } }',
     '.dt-preview { stroke-width: .12; stroke-linecap: round; stroke-dasharray: .14 .1; opacity: .9; }',
@@ -29,8 +30,7 @@
     '.dt-hit:hover:not(:disabled), .dt-hit.dt-sel { background: rgba(0,0,0,.06); }',
     '.dt-hit:focus-visible { outline: 3px solid var(--gn-focus); outline-offset: -2px; }',
     '.dt-hit:disabled { cursor: default; }',
-    '.dt-help { text-align: center; font-family: var(--gn-font-ui); min-height: 1.4em; margin: 0; }',
-  ].join('\n');
+      ].join('\n');
 
   function injectCss() {
     if (document.getElementById('dt-css')) return;
@@ -38,13 +38,14 @@
   }
 
   function preview(el) {
-    var html = '<svg viewBox="0 0 210 130"><rect x="40" y="5" width="130" height="120" rx="8" fill="var(--gn-surface)"/>';
-    var lines = [[0, 0, 0, 1], [0, 1, 0, 2], [0, 0, 1, 0], [0, 1, 1, 1], [1, 0, 1, 1], [1, 1, 2, 1], [0, 2, 1, 2], [2, 2, 2, 3]];
-    var X = function (c) { return 60 + c * 30; }, Y = function (r) { return 22 + r * 30; };
-    html += '<rect x="' + X(0) + '" y="' + Y(0) + '" width="30" height="30" fill="var(--gn-p0)" opacity=".85"/>';
-    html += '<rect x="' + X(1) + '" y="' + Y(0) + '" width="30" height="30" fill="var(--gn-p1)" opacity=".85"/>';
-    lines.forEach(function (l) { html += '<line x1="' + X(l[1]) + '" y1="' + Y(l[0]) + '" x2="' + X(l[3]) + '" y2="' + Y(l[2]) + '" stroke="var(--gn-surface-text)" stroke-width="4" stroke-linecap="round"/>'; });
-    for (var r = 0; r < 4; r++) for (var c = 0; c < 4; c++) html += '<circle cx="' + X(c) + '" cy="' + Y(r) + '" r="4.5" fill="var(--gn-surface-text)"/>';
+    var X = function (c) { return 50 + c * 30; }, Y = function (r) { return 20 + r * 30; };
+    var html = '<svg viewBox="0 0 220 130"><rect x="30" y="4" width="160" height="122" rx="8" fill="var(--gn-surface)"/>';
+    [[0, 0, 0], [0, 1, 1], [1, 1, 0], [2, 3, 1]].forEach(function (b) { html += '<rect x="' + (X(b[1]) + 4) + '" y="' + (Y(b[0]) + 4) + '" width="22" height="22" rx="3" fill="var(--gn-p' + b[2] + ')"/>'; });
+    [[0, 0, 0, 1, 0], [0, 1, 0, 2, 1], [0, 0, 1, 0, 0], [0, 1, 1, 1, 1], [1, 0, 1, 1, 0], [1, 1, 2, 1, 0], [0, 2, 1, 2, 1], [1, 1, 1, 2, 1], [1, 2, 2, 2, 0], [2, 1, 2, 2, 0], [2, 3, 2, 4, 1], [2, 3, 3, 3, 0], [2, 4, 3, 4, 1], [3, 3, 3, 4, 1], [0, 3, 1, 3, 0]].forEach(function (l) {
+      var at = ' x1="' + X(l[1]) + '" y1="' + Y(l[0]) + '" x2="' + X(l[3]) + '" y2="' + Y(l[2]) + '" stroke-linecap="round"/>';
+      html += '<line stroke="var(--gn-surface-text)" stroke-width="5.500"' + at + '<line stroke="var(--gn-p' + l[4] + ')" stroke-width="3.500"' + at;
+    });
+    for (var r = 0; r < 4; r++) for (var c = 0; c < 5; c++) html += '<circle cx="' + X(c) + '" cy="' + Y(r) + '" r="4" fill="var(--gn-surface-text)"/>';
     el.innerHTML = html + '</svg>';
   }
 
@@ -62,13 +63,13 @@
   function mount(host, api) {
     injectCss();
     var el = api.el;
-    var m = null, v = null, sel = null, hover = null, sending = false, pointerKind = 'mouse', lastRev = -1;
+    var m = null, v = null, sel = null, hover = null, sending = false, pointerKind = 'mouse', until = 0;
     var tags = initials(api.players);
     var root = el('div', { class: 'dt' });
     var bar = el('div', { class: 'gn-scorebar', role: 'list', 'aria-label': 'Boxes claimed' });
     var frame = el('div', { class: 'dt-frame' });
     var board = el('div', { class: 'dt-board', role: 'group' });
-    var help = el('p', { class: 'dt-help', 'aria-live': 'polite' });
+    var help = el('p', { class: 'gn-gamehelp', 'aria-live': 'polite' });
     frame.appendChild(board);
     root.appendChild(bar); root.appendChild(frame); root.appendChild(help);
     host.appendChild(root);
@@ -83,15 +84,20 @@
 
     function send(e) {
       if (!myTurn()) return;
-      sending = true; sel = e; render();
-      help.textContent = 'Drawing…';
-      api.act({ type: 'line', edge: e }).then(function (r) {
-        sending = false; sel = null;
-        if (r.ok) {
-          var res = r.response || {};
-          api.sound(res.boxes ? 'score' : 'line');
-          if (res.again) { api.announce(res.boxes === 2 ? 'Two boxes! Draw again.' : 'Box! Draw again.'); }
-        }
+      // the line, and any box it completes, appear at once
+      var copy = function (a) { return a.map(function (row) { return row.slice(); }); };
+      var d = Object.assign({}, v, { h: copy(v.h), v: copy(v.v), boxes: copy(v.boxes), scores: Object.assign({}, v.scores), current: null }), won = [];
+      (e.o === 'h' ? d.h : d.v)[e.r][e.c] = api.me;
+      [[e.r, e.c], e.o === 'h' ? [e.r - 1, e.c] : [e.r, e.c - 1]].forEach(function (b) {
+        var r = b[0], c = b[1];
+        if (r < 0 || c < 0 || r >= v.rows || c >= v.cols || d.boxes[r][c] || !(d.h[r][c] && d.h[r + 1][c] && d.v[r][c] && d.v[r][c + 1])) return;
+        d.boxes[r][c] = api.me; d.scores[api.me]++; d.left--; won.push([r, c]);
+      });
+      d.last = { player: api.me, edge: e, boxes: won };
+      sending = true; sel = null; hover = null;
+      api.act({ type: 'line', edge: e }, { draft: d, hold: 380 }).then(function (r) {
+        sending = false;
+        if (r.ok && won.length && r.match.status === 'active') api.announce(won.length === 2 ? 'Two boxes! Draw again.' : 'Box! Draw again.');
         render();
       });
     }
@@ -105,15 +111,10 @@
 
     function render(animate) {
       var R = v.rows, C = v.cols, W = C + 1, Hh = R + 1;
-      GNC.clear(bar);
-      v.players.forEach(function (id) {
-        var p = seat(id), turn = m.status === 'active' && v.current === id;
-        bar.appendChild(el('span', { class: 'gn-score' + (turn ? ' gn-turn' : ''), role: 'listitem',
-          'aria-label': p.name + ', ' + v.scores[id] + ' boxes' + (turn ? ', drawing now' : '') },
-        el('span', { class: 'gn-seat-chip', style: { background: p.color, color: p.text }, 'aria-hidden': 'true' }, tags[id]),
-        p.name, el('b', null, String(v.scores[id]))));
-      });
-      bar.appendChild(el('span', { class: 'gn-help', style: { color: 'inherit' } }, v.left + ' boxes left'));
+      GNC.plates(bar, api, v.players.map(function (id) {
+        var p = seat(id);
+        return { id: id, turn: m.status === 'active' && v.current === id, score: v.scores[id], chip: el('span', { class: 'gn-seat-chip', style: { background: p.color, color: p.text }, 'aria-hidden': 'true' }, tags[id]) };
+      }));
 
       var last = v.last, fresh = {};
       if (animate && last) last.boxes.forEach(function (b) { fresh[b[0] + ',' + b[1]] = true; });
@@ -137,8 +138,8 @@
           var e = { o: k[0], r: rr, c: cc };
           var by = (k[0] === 'h' ? v.h : v.v)[rr][cc];
           if (!by) { undrawn.push(e); s += lineSvg(e, 'dt-guide'); continue; }
-          var isLast = last && same(last.edge, e);
-          s += lineSvg(e, 'dt-line' + (isLast ? ' dt-last' : '') + (isLast && animate ? ' dt-new' : ''));
+          var isLast = last && same(last.edge, e), fresh1 = isLast && animate ? ' dt-new' : '';
+          s += (isLast ? lineSvg(e, 'dt-halo' + fresh1) : '') + lineSvg(e, 'dt-under' + fresh1) + lineSvg(e, 'dt-line' + fresh1, seat(by).color);
         }
       });
       var show = sel || (pointerKind === 'mouse' ? hover : null);
@@ -168,24 +169,26 @@
         var names = v.winners.map(function (id) { return seat(id).name; });
         help.textContent = names.length > 1 ? 'Tie between ' + names.join(' and ') + '.' : names[0] + ' claimed the most boxes.';
       } else if (!sending) {
-        help.textContent = myTurn() ? (pointerKind === 'mouse' ? 'Click a line between two dots.' : 'Tap a line to preview it, then tap again to draw.')
-          : 'Waiting for ' + seat(v.current).name + '.';
+        help.textContent = (myTurn() ? (last && last.player === api.me && last.boxes.length ? 'Box! Draw again.' : pointerKind === 'mouse' ? 'Click a line between two dots.' : 'Tap a line to preview it, then tap again to draw.')
+          : 'Waiting for ' + seat(v.current).name + '.') + ' ' + v.left + (v.left === 1 ? ' box left.' : ' boxes left.');
       }
     }
 
     return {
-      update: function (match) {
-        var prev = m ? m.rev : -1;
+      update: function (match, info) {
+        var animate = GNC.arriving(m, match, info) && !!match.view.last;
         m = match; v = match.view;
-        var animate = prev >= 0 && m.rev > prev && m.rev !== lastRev;
-        lastRev = m.rev;
         if (sel && (!myTurn() || (sel.o === 'h' ? v.h : v.v)[sel.r][sel.c])) sel = null;
         render(animate);
-        if (animate && v.last && v.last.player !== api.me) {
-          api.sound(v.last.boxes.length ? 'score' : 'line');
+        if (!animate) return;
+        until = Date.now() + 420;
+        api.sound(v.last.boxes.length ? 'score' : 'line');
+        if (v.last.player !== api.me) {
           api.announce(seat(v.last.player).name + ' drew ' + edgeName(v.last.edge) + (v.last.boxes.length ? ' and claimed ' + v.last.boxes.length + (v.last.boxes.length > 1 ? ' boxes' : ' box') : '') + '.');
         }
       },
+      busy: function () { return until - Date.now(); },
+      hint: function (a) { var e = a.edge; sel = e; render(); GNC.point(board.querySelector('[data-k="' + e.o + e.r + '-' + e.c + '"]')); api.announce('Try ' + edgeName(e) + '.'); },
       destroy: function () {},
     };
   }

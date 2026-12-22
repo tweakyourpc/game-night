@@ -7,6 +7,7 @@ const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const url=process.argv[2];
 if (!url) throw Error('Pass the URL of a broker-assigned packaged harness.');
+// Optional second argument: game ids separated by commas, so several runs can share the work.
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN || '/usr/bin/google-chrome',headless:true,args:['--no-sandbox']});
 const out=path.resolve('build/verification');fs.mkdirSync(out,{recursive:true});
 const context=await browser.newContext({viewport:{width:1280,height:900},acceptDownloads:true});
@@ -19,10 +20,12 @@ try {
  const token=(await rpc('join','maple owl',{memberId:ann.id,pin:'1234'})).token;
  const bob=(await rpc('join','maple owl',{name:'Browser verifier '+Date.now()})).token;
  await page.evaluate(t=>GNC.session.set(t),token);await page.reload();await page.waitForSelector('.gn-catalog');
- for (const id of ['wordwright','fourinarow','dots','checkers','fivefold']) {
+ const ids=process.argv[3]?process.argv[3].split(','):await page.evaluate(()=>GNC.app.lobby.catalog.map(g=>g.id));
+ const looks=await page.evaluate(()=>Object.keys(GNC.themes));
+ for (const id of ids) {
   const name=await page.evaluate(id=>GNC.app.lobby.catalog.find(g=>g.id===id).name,id);
   const card=page.locator('.gn-game-card').filter({has:page.getByRole('heading',{name,exact:true})});
-  await card.getByRole('button',{name:'How to play'}).click();
+  await card.getByRole('button',{name:'How to play '+name}).click();
   assert.ok((await page.locator('.gn-howto').innerText()).length>400);
   assert.doesNotMatch(await page.locator('.gn-howto').innerText(),/Crabbles|\{game\}/);
   await page.getByRole('button',{name:'Close',exact:true}).click();
@@ -39,11 +42,13 @@ try {
   assert.equal(await page.evaluate(()=>GNC.app.table.status),'playing');
   assert.equal(await page.evaluate(()=>GNC.app.screen),'table');
   const match=await page.evaluate(()=>GNC.app.match.id);
-  for(const theme of ['walnut','slate']) for(const width of [1280,390]) {
+  for(const theme of looks) for(const width of [1280,390]) {
    await page.setViewportSize({width,height:900});await page.evaluate(t=>GNC.applyTheme(t),theme);
    await page.screenshot({path:path.join(out,id+'-'+theme+'-'+width+'.png'),fullPage:true});
    assert.ok(await page.locator('[data-game="'+id+'"]').isVisible());
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),true,id+' horizontal overflow');
+   const uneven=await page.evaluate(()=>[...document.querySelectorAll('.gn-board-host [data-i]')].filter(c=>{const r=c.getBoundingClientRect();return Math.abs(r.width-r.height)>1.5;}).length);
+   assert.equal(uneven,0,id+' has squares that are not square');
   }
   if(id==='wordwright') {
    await page.setViewportSize({width:390,height:900});
@@ -78,7 +83,7 @@ try {
   }
   await page.locator('.gn-replay').getByRole('button',{name:'Close',exact:true}).click();
   await page.goto(url);await page.waitForSelector('.gn-catalog');
-  console.log(id+': instructions, start, stale poll, two themes/two widths, replay download passed');
+  console.log(id+': instructions, start, stale poll, every theme/two widths, replay download passed');
  }
  // Polls never overlap, and stopped/restarted generations discard old results.
  await page.evaluate(async()=>{

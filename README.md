@@ -2,7 +2,7 @@
 
 ![Game Night: turn a Google Sheet into your own online game room, play five games with people on separate devices, and keep files and replays in Google Drive.](assets/github/game-night-hero.png)
 
-A multiplayer kit you install in your own Google Sheet and bound Apps Script project. Play Wordwright, Four in a Row, Dots and Boxes, Checkers, Fivefold, and Tic-tac-toe together in your browsers.
+A multiplayer kit you install in your own Google Sheet and bound Apps Script project. Play Wordwright, Chess, Crazy Eights, Sea Battle, Four in a Row, Checkers, Reversi, Mancala, Fivefold, Dots and Boxes, and Tic-tac-toe together in your browsers, or play any of them against the computer.
 
 ## Download and install
 
@@ -20,10 +20,11 @@ Personal and organization-managed Google accounts can be used. Google Workspace 
 
 ## Implemented
 
-- Wordwright (2-4), Four in a Row (2), Dots and Boxes (2-4), Checkers (2), Fivefold (2-4), and Tic-tac-toe (2).
+- Eleven games: Wordwright (2-4), Chess (2), Crazy Eights (2-4), Sea Battle (2), Four in a Row (2), Checkers (2), Reversi (2), Mancala (2), Fivefold (2-4), Dots and Boxes (2-4), and Tic-tac-toe (2), which includes Ultimate Tic-tac-toe.
+- Computer opponents for every game at three levels, up to three at a time in the 2-4 player games, with hints on your turn (not in Wordwright, whose computer always uses the word list).
 - Wordwright supports local rack sorting, resignation, and normal score tally after six scoreless turns. The separate Abandon match control ends a match without a winner.
 - Persistent tables, seats/readiness, host transfer, rematches, invitations, optional turn email, and pasted Meet links.
-- Walnut Parlor and Slate Study themes, synthesized sound, keyboard/touch controls, procedural boards and four optional Wordwright board pictures.
+- Four themes (Walnut Parlor, Slate Study, Card Room and Midnight Arcade), synthesized sound, keyboard/touch controls, procedural boards and four optional Wordwright board pictures.
 - Server-authoritative moves, revision checks, retry identifiers, repairable follow-ups, session hashes and admin PINs.
 - Public-event replay playback and JSON download; conditional real-time browser video recording; admin Drive saves.
 

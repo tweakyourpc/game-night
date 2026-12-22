@@ -49,6 +49,17 @@ GN.util = {
     return arr;
   },
 
+  /**
+   * Which seat goes first, from the table's "who goes first" option: 'seat' (always the
+   * first seat), 'random', or 'alternate' (each rematch passes it to the next seat).
+   */
+  firstSeat: function (ctx, choice) {
+    var n = ctx.players.length;
+    if (choice === 'random') return Math.floor(ctx.rng() * n);
+    if (choice === 'alternate') return (ctx.round || 0) % n;
+    return 0;
+  },
+
   /** JSON size guard for anything a browser sends. */
   jsonSize: function (x) {
     try { return JSON.stringify(x === undefined ? null : x).length; } catch (e) { return Infinity; }

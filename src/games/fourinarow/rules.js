@@ -73,18 +73,17 @@ GN.fourinarow = (function () {
 GN.games.fourinarow = (function () {
   var F = GN.fourinarow;
   return {
-    id: 'fourinarow', name: 'Four in a Row', version: '1.0.0', rulesVersion: 1, minutes: 10,
+    id: 'fourinarow', name: 'Four in a Row', version: '1.1.0', rulesVersion: 1, minutes: 10,
     description: 'Drop discs into the upright grid. Line up four of yours across, down or diagonally before your opponent does.',
     players: { min: 2, max: 2 },
     options: [
-      { id: 'first', label: 'Who goes first', type: 'choice', default: 'seat',
-        choices: [{ value: 'seat', label: 'The first seat (usually the host)' }, { value: 'random', label: 'Decided at random' }] },
+      { id: 'first', label: 'Who goes first', type: 'choice', default: 'alternate',
+        choices: [{ value: 'alternate', label: 'Take turns going first' }, { value: 'seat', label: 'The first seat (usually the host)' }, { value: 'random', label: 'Decided at random' }] },
     ],
     anytime: [],
 
     setup: function (ctx) {
-      var first = ctx.options.first === 'random' ? Math.floor(ctx.rng() * 2) : 0;
-      return F.setup(ctx.players, first);
+      return F.setup(ctx.players, GN.util.firstSeat(ctx, ctx.options.first));
     },
 
     actors: function (s) { return s.status === 'active' ? [s.players[s.turn]] : []; },

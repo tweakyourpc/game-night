@@ -206,17 +206,17 @@ GN.games.checkers = (function () {
   }
 
   return {
-    id: 'checkers', name: 'Checkers', version: '1.0.0', rulesVersion: 1, minutes: 30,
+    id: 'checkers', name: 'Checkers', version: '1.1.0', rulesVersion: 1, minutes: 30,
     description: 'American draughts on an 8 × 8 board. Jump to capture, captures are compulsory, and reach the far side to crown a king.',
     players: { min: 2, max: 2 },
     options: [
-      { id: 'dark', label: 'Who plays Dark (moves first)', type: 'choice', default: 'seat',
-        choices: [{ value: 'seat', label: 'The first seat (usually the host)' }, { value: 'random', label: 'Decided at random' }] },
+      { id: 'dark', label: 'Who plays Dark (moves first)', type: 'choice', default: 'alternate',
+        choices: [{ value: 'alternate', label: 'Take turns playing Dark' }, { value: 'seat', label: 'The first seat (usually the host)' }, { value: 'random', label: 'Decided at random' }] },
     ],
     anytime: ['resign', 'offer-draw', 'accept-draw', 'decline-draw', 'withdraw-draw'],
 
     setup: function (ctx) {
-      return K.setup(ctx.players, ctx.options.dark === 'random' ? Math.floor(ctx.rng() * 2) : 0);
+      return K.setup(ctx.players, GN.util.firstSeat(ctx, ctx.options.dark));
     },
 
     actors: function (s) { return s.status === 'active' ? [s.players[s.turn]] : []; },

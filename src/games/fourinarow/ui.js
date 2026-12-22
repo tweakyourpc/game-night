@@ -3,185 +3,125 @@
  *   mouse: hovering previews where the disc lands; a click drops it
  *   touch: the first tap previews; tapping the same column again drops it
  *   keyboard: arrows move between columns (with preview); Enter or Space drops
- * The disc falls only after the server accepts the move, into the row it reports.
+ * Discs are real elements behind a board face with holes in it (a CSS mask), so they fall
+ * into place. Your own disc falls at once; the server confirms it.
  */
 (function () {
   var COLS = 7, ROWS = 6;
   var CSS = [
     '.f4 { display: grid; gap: 10px; justify-items: center; }',
-    '.f4-frame { position: relative; width: min(100%, 560px); padding: 10px; border-radius: var(--gn-radius); background: var(--gn-tex-board); background-color: var(--gn-board-base); box-shadow: var(--gn-frame); }',
-    '.f4-grid { position: relative; display: grid; grid-template-columns: repeat(7, 1fr); gap: 0; }',
-    '.f4-col { position: relative; display: grid; grid-template-rows: repeat(6, 1fr); border: 0; padding: 0; background: none; cursor: pointer; touch-action: manipulation; border-radius: 10px; }',
-    '.f4-col:focus-visible { outline: 3px solid var(--gn-focus); outline-offset: 2px; z-index: 2; }',
-    '.f4-col:disabled { cursor: default; }',
-    '.f4-col.f4-sel { background: rgba(255,255,255,.12); }',
-    '.f4-cell { position: relative; aspect-ratio: 1 / 1; display: grid; place-items: center; }',
-    '.f4-hole { width: 82%; height: 82%; border-radius: 50%; background: var(--gn-board-dark); box-shadow: inset 0 3px 6px rgba(0,0,0,.55); }',
-    '.f4-disc { position: absolute; width: 82%; height: 82%; border-radius: 50%; display: grid; place-items: center; font-size: clamp(12px, 3.6vw, 26px); font-weight: 700;',
-    '  background-image: var(--gn-tex-piece); box-shadow: inset 0 -3px 0 rgba(0,0,0,.25), 0 2px 3px rgba(0,0,0,.35); }',
-    '.f4-ghost { opacity: .45; outline: 3px dashed currentColor; outline-offset: -3px; }',
-    '.f4-fall { animation: f4-fall var(--f4-ms, 420ms) cubic-bezier(.45,0,.55,1) both; }',
-    '@keyframes f4-fall { 0% { transform: translateY(calc(var(--f4-rows) * -110%)); } 80% { transform: translateY(0); } 90% { transform: translateY(-8%); } 100% { transform: translateY(0); } }',
-    '.f4-win { box-shadow: 0 0 0 4px var(--gn-highlight), 0 0 16px 4px var(--gn-highlight); animation: f4-pulse 1.2s ease-in-out infinite alternate; }',
-    '@keyframes f4-pulse { from { filter: brightness(1); } to { filter: brightness(1.25); } }',
-    '.f4-line { position: absolute; inset: 0; pointer-events: none; }',
-    '.f4-line line { stroke: var(--gn-highlight); stroke-width: 6; stroke-linecap: round; opacity: .85; }',
-    '.f4-arrows { display: grid; grid-template-columns: repeat(7, 1fr); width: 100%; height: 22px; margin-bottom: 2px; }',
-    '.f4-arrow { text-align: center; color: var(--gn-highlight); font-size: 18px; line-height: 22px; visibility: hidden; }',
-    '.f4-arrow.on { visibility: visible; }',
-    '.f4-help { text-align: center; font-family: var(--gn-font-ui); min-height: 1.4em; margin: 0; }',
+    '.f4-frame { width: min(100%, 640px, max(300px, calc((100vh - 270px) * 1.16))); box-sizing: border-box; padding: 10px; }',
+    '.f4-grid { position: relative; aspect-ratio: 7 / 6; overflow: hidden; border-radius: 6px; background: var(--gn-board-dark); }',
+    '.f4-face { position: absolute; inset: 0; z-index: 2; pointer-events: none; background: var(--gn-tex-board); background-color: var(--gn-board-base); -webkit-mask: radial-gradient(circle closest-side, transparent 83%, #000 86%) 0 0 / calc(100% / 7) calc(100% / 6); mask: radial-gradient(circle closest-side, transparent 83%, #000 86%) 0 0 / calc(100% / 7) calc(100% / 6); }',
+    '.f4-rims { position: absolute; inset: 0; z-index: 3; pointer-events: none; background: radial-gradient(circle closest-side, transparent 80%, rgba(0,0,0,.5) 82%, rgba(0,0,0,.18) 87%, rgba(255,255,255,.2) 90%, transparent 94%) 0 0 / calc(100% / 7) calc(100% / 6); }',
+    '.f4-cols { position: absolute; inset: 0; z-index: 4; display: grid; grid-template-columns: repeat(7, 1fr); }',
+    '.f4-col { border: 0; padding: 0; background: none; cursor: pointer; touch-action: manipulation; border-radius: 8px; } .f4-col[aria-disabled=true] { cursor: default; }',
+    '.f4-col.f4-sel { background: rgba(255,255,255,.17); } .f4-col:focus-visible { outline: 3px solid var(--gn-focus); outline-offset: -3px; }',
+    '.f4-disc { position: absolute; z-index: 1; width: calc(100% / 7); height: calc(100% / 6); display: grid; place-items: center; }',
+    '.f4-disc span { width: 88%; height: 88%; border-radius: 50%; display: grid; place-items: center; font-size: clamp(13px, 3.4vw, 28px); font-weight: 700; background-image: var(--gn-tex-piece); box-shadow: inset 0 0 0 .22em rgba(0,0,0,.16), inset 0 -.2em 0 rgba(0,0,0,.2); }',
+    '.f4-ghost { opacity: .42; }',
+    '.f4-fall { animation: f4-fall var(--ms) both; } @keyframes f4-fall { 0% { transform: translateY(var(--from)); animation-timing-function: cubic-bezier(.45,0,.9,.6); } 68% { transform: none; animation-timing-function: ease-out; } 82% { transform: translateY(-13%); animation-timing-function: ease-in; } 100% { transform: none; } }',
+    '.f4-won .f4-disc:not(.f4-win) { filter: brightness(.6) saturate(.7); transition: filter .4s .5s; }',
+    '.f4-win span { animation: f4-win .6s .6s ease-in-out infinite alternate; box-shadow: inset 0 0 0 .22em #fff, 0 0 12px 4px var(--gn-highlight); } @keyframes f4-win { to { transform: scale(1.08); } }',
+    '.f4-arrows { display: grid; grid-template-columns: repeat(7, 1fr); height: 20px; text-align: center; color: var(--gn-highlight); font-size: 17px; line-height: 18px; } .f4-arrows span { visibility: hidden; } .f4-arrows .on { visibility: visible; }',
   ].join('\n');
 
-  function injectCss() {
-    if (document.getElementById('f4-css')) return;
-    var st = document.createElement('style'); st.id = 'f4-css'; st.textContent = CSS; document.head.appendChild(st);
-  }
-
   function preview(el) {
-    var colors = ['var(--gn-p0)', 'var(--gn-p1)'];
-    var marks = [[5, 1, 0], [5, 2, 1], [4, 2, 0], [5, 3, 1], [4, 3, 0], [3, 3, 0], [5, 4, 1], [4, 4, 1]];
-    var html = '<svg viewBox="0 0 210 130"><rect x="25" y="5" width="160" height="120" rx="8" fill="var(--gn-board-base)"/>';
-    for (var r = 0; r < 6; r++) for (var c = 0; c < 7; c++) {
-      var hit = marks.filter(function (m) { return m[0] === r && m[1] === c; })[0];
-      html += '<circle cx="' + (40 + c * 22) + '" cy="' + (17 + r * 20) + '" r="8.5" fill="' + (hit ? colors[hit[2]] : 'var(--gn-board-dark)') + '"/>';
-    }
-    el.innerHTML = html + '</svg>';
+    var marks = { 35: 0, 36: 1, 29: 0, 37: 1, 30: 0, 23: 0, 38: 1, 31: 1, 39: 0, 24: 1 };
+    var h = '<svg viewBox="0 0 210 160"><rect x="20" y="6" width="170" height="148" rx="10" fill="var(--gn-board-base)"/>';
+    for (var i = 0; i < 42; i++) h += '<circle cx="' + (39 + i % 7 * 22) + '" cy="' + (24 + Math.floor(i / 7) * 22.4) + '" r="9" fill="' + (marks[i] === undefined ? 'var(--gn-board-dark)' : 'var(--gn-p' + marks[i] + ')') + '" stroke="rgba(0,0,0,.35)" stroke-width="1.500"/>';
+    el.innerHTML = h + '</svg>';
   }
 
   function mount(host, api) {
-    injectCss();
-    var el = api.el;
-    var m = null, v = null, sel = -1, hover = -1, sending = false, lastSeen = -1;
-    var root = el('div', { class: 'f4' });
-    var bar = el('div', { class: 'gn-scorebar', role: 'list', 'aria-label': 'Players' });
-    var frame = el('div', { class: 'f4-frame' });
-    var arrows = el('div', { class: 'f4-arrows', 'aria-hidden': 'true' });
-    var grid = el('div', { class: 'f4-grid', role: 'group', 'aria-label': 'Grid, 7 columns by 6 rows' });
-    var help = el('p', { class: 'f4-help', 'aria-live': 'polite' });
-    frame.appendChild(arrows); frame.appendChild(grid);
-    root.appendChild(bar); root.appendChild(frame); root.appendChild(help);
-    host.appendChild(root);
+    GNC.css('f4-css', CSS);
+    var el = api.el, m = null, v = null, sel = -1, hover = -1, sending = false, touch = false, discs = {}, until = 0;
+    var bar = el('div', { class: 'gn-scorebar', role: 'list', 'aria-label': 'Players' }), help = el('p', { class: 'gn-gamehelp', 'aria-live': 'polite' });
+    var arrows = el('div', { class: 'f4-arrows', 'aria-hidden': 'true' }), cols = el('div', { class: 'f4-cols' });
+    var layer = el('div'), grid = el('div', { class: 'f4-grid', role: 'group', 'aria-label': 'Grid, 7 columns by 6 rows' }, layer, el('div', { class: 'f4-face' }), el('div', { class: 'f4-rims' }), cols);
+    for (var c = 0; c < COLS; c++) (function (k) {
+      arrows.appendChild(el('span', null, '▼'));
+      var b = el('button', { type: 'button', class: 'f4-col', 'data-c': k });
+      b.addEventListener('click', function (e) { onColumn(k, e); });
+      b.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse') { hover = k; aim(); } });
+      b.addEventListener('focus', function () { if (!touch && b.matches(':focus-visible')) { sel = k; aim(); } });
+      cols.appendChild(b);
+    })(c);
+    cols.addEventListener('pointerdown', function (e) { touch = e.pointerType !== 'mouse'; }, true);
+    cols.addEventListener('pointerleave', function () { hover = -1; aim(); });
+    cols.addEventListener('keydown', function (e) {
+      var d = { ArrowRight: 1, ArrowLeft: -1 }[e.key], next = d && cols.children[Number(e.target.dataset.c) + d];
+      if (d) { touch = false; e.preventDefault(); if (next) next.focus(); }
+    });
+    host.appendChild(el('div', { class: 'f4' }, bar, el('div', { class: 'f4-frame gn-board-frame' }, arrows, grid), help));
 
-    var pointerKind = 'mouse';
-    grid.addEventListener('pointerdown', function (e) { pointerKind = e.pointerType || 'mouse'; }, true);
-
-    function myTurn() { return m && m.status === 'active' && m.actors.indexOf(api.me) >= 0 && !sending; }
-    function seatOf(id) { return api.player(id) || { color: '#888', text: '#fff', symbol: '?', name: '?' }; }
-    function landing(c) { for (var r = ROWS - 1; r >= 0; r--) if (!v.rows[r][c]) return r; return -1; }
-
-    function disc(id, cls) {
-      var p = seatOf(id);
-      return el('span', { class: 'f4-disc' + (cls ? ' ' + cls : ''), style: { background: p.color, color: p.text }, 'aria-hidden': 'true' }, p.symbol);
+    function mine() { return m && m.status === 'active' && m.actors.indexOf(api.me) >= 0 && !sending; }
+    function who(id) { return api.player(id) || { color: '#888', text: '#fff', symbol: '?', name: '?' }; }
+    function landing(k) { for (var r = ROWS - 1; r >= 0; r--) if (!v.rows[r][k]) return r; return -1; }
+    function disc(r, k, id, cls) {
+      var p = who(id);
+      return el('div', { class: 'f4-disc' + (cls || ''), 'aria-hidden': 'true', style: { left: k / COLS * 100 + '%', top: r / ROWS * 100 + '%' } }, el('span', { style: { backgroundColor: p.color, color: p.text } }, p.symbol));
     }
 
-    function drop(c) {
-      if (!myTurn() || landing(c) < 0) return;
-      sending = true; sel = c;
-      render();
-      help.textContent = 'Dropping…';
-      api.act({ type: 'drop', col: c }).then(function (r) {
-        sending = false;
-        if (r.ok) { sel = -1; api.sound('drop'); }
-        render();
-      });
+    /** The preview: an arrow, a lit column and a pale disc where yours would land. */
+    function aim() {
+      var old = layer.querySelector('.f4-ghost'), k = !v || !mine() ? -1 : hover >= 0 && !touch ? hover : sel;
+      if (old) old.remove();
+      for (var i = 0; i < COLS; i++) { arrows.children[i].className = i === k ? 'on' : ''; cols.children[i].classList.toggle('f4-sel', i === k); }
+      if (k >= 0 && landing(k) >= 0) layer.appendChild(disc(landing(k), k, api.me, ' f4-ghost'));
     }
 
-    function onColumn(c, e) {
-      if (!myTurn()) return;
-      if (landing(c) < 0) { api.toast('That column is full.', 'info'); api.sound('bad'); return; }
-      var viaKey = e && e.detail === 0;          // Enter or Space on the focused column
-      if (pointerKind === 'mouse' && !viaKey) return drop(c);
-      if (viaKey || sel === c) return drop(c);
-      sel = c;                                     // touch: first tap previews
-      api.sound('click');
-      render();
+    function onColumn(k, e) {
+      if (!mine()) return;
+      if (landing(k) < 0) { api.toast('That column is full.', 'info'); api.sound('bad'); return; }
+      if (touch && e.detail !== 0 && sel !== k) { sel = k; api.sound('click'); aim(); return; }      // first tap previews
+      var r = landing(k), rows = v.rows.map(function (x) { return x.slice(); });
+      rows[r][k] = api.me;
+      sending = true; sel = -1;
+      api.act({ type: 'drop', col: k }, { hold: 520, draft: Object.assign({}, v, { rows: rows, current: null, last: { player: api.me, row: r, col: k } }) }).then(function () { sending = false; render(); });
     }
 
-    function onKey(e) {
-      var t = e.target;
-      if (!t.classList.contains('f4-col')) return;
-      var c = +t.dataset.c;
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-        e.preventDefault();
-        var n = Math.max(0, Math.min(COLS - 1, c + (e.key === 'ArrowRight' ? 1 : -1)));
-        if (myTurn()) sel = n;                      // keyboard preview
-        render();
-        var b = grid.querySelector('[data-c="' + n + '"]');
-        if (b) b.focus();
-      }
-    }
-    grid.addEventListener('keydown', onKey);
-
-    function render(animate) {
-      GNC.clear(bar);
-      v.players.forEach(function (id) {
-        var p = seatOf(id), turn = m.status === 'active' && v.current === id;
-        bar.appendChild(el('span', { class: 'gn-score' + (turn ? ' gn-turn' : ''), role: 'listitem', 'aria-label': p.name + (turn ? ', to move' : '') },
-          el('span', { class: 'gn-seat-chip', style: { background: p.color, color: p.text }, 'aria-hidden': 'true' }, p.symbol), p.name));
-      });
-      var focusC = grid.contains(document.activeElement) ? document.activeElement.dataset.c : null;
-      GNC.clear(grid); GNC.clear(arrows);
-      var preview = sel >= 0 ? sel : (pointerKind === 'mouse' ? hover : -1);
-      var winSet = {};
-      (v.line || []).forEach(function (rc) { winSet[rc[0] + ',' + rc[1]] = true; });
-      var last = v.last;
-      for (var c = 0; c < COLS; c++) {
-        var free = landing(c);
-        arrows.appendChild(el('span', { class: 'f4-arrow' + (preview === c && myTurn() ? ' on' : '') }, '▼'));
-        var col = el('button', { class: 'f4-col' + (sel === c ? ' f4-sel' : ''), 'data-c': c, disabled: !myTurn() && !(m.status === 'active'),
-          'aria-label': 'Column ' + (c + 1) + (free < 0 ? ', full' : ', ' + (free + 1) + ' spaces free') + (sel === c ? '. Activate again to drop here' : '') });
-        for (var r = 0; r < ROWS; r++) {
-          var cell = el('span', { class: 'f4-cell' }, el('span', { class: 'f4-hole' }));
-          var who = v.rows[r][c];
-          if (who) {
-            var isLast = last && last.row === r && last.col === c;
-            var d = disc(who, (winSet[r + ',' + c] ? 'f4-win' : '') + (isLast && animate ? ' f4-fall' : ''));
-            if (isLast && animate) d.style.setProperty('--f4-rows', String(r + 1));
-            cell.appendChild(d);
-          } else if (preview === c && free === r && myTurn()) {
-            cell.appendChild(disc(api.me, 'f4-ghost'));
-          }
-          col.appendChild(cell);
+    function render(arriving) {
+      var win = {}, last = v.last;
+      (v.line || []).forEach(function (rc) { win[rc[0] * COLS + rc[1]] = true; });
+      for (var i = 0; i < COLS * ROWS; i++) {
+        var r = Math.floor(i / COLS), k = i % COLS, id = v.rows[r][k], falls = arriving && last && last.row === r && last.col === k;
+        if (discs[i] && (discs[i].who !== id || falls)) { discs[i].node.remove(); delete discs[i]; }
+        if (id && !discs[i]) {
+          var node = disc(r, k, id);
+          if (falls) { node.classList.add('f4-fall'); node.style.setProperty('--from', -(r + 1) * 100 + '%'); node.style.setProperty('--ms', 260 + r * 45 + 'ms'); }
+          discs[i] = { who: id, node: node };
+          layer.appendChild(node);
         }
-        (function (cc) {
-          col.addEventListener('click', function (e) { onColumn(cc, e); });
-          col.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse' && myTurn() && hover !== cc) { hover = cc; render(); } });
-        })(c);
-        grid.appendChild(col);
+        if (discs[i]) discs[i].node.classList.toggle('f4-win', !!win[i]);
       }
-      grid.onpointerleave = function () { if (hover >= 0) { hover = -1; render(); } };
-      if (v.line) drawLine(v.line);
-      if (focusC !== null) { var f = grid.querySelector('[data-c="' + focusC + '"]'); if (f) f.focus(); }
-      if (m.status !== 'active') help.textContent = v.winner ? seatOf(v.winner).name + ' made four in a row.' : 'The grid is full: a draw.';
-      else if (!sending) help.textContent = myTurn() ? (pointerKind === 'mouse' ? 'Click a column to drop your disc.' : 'Tap a column to see where your disc lands, then tap again to drop.') : 'Waiting for ' + seatOf(v.current).name + '.';
-    }
-
-    function drawLine(line) {
-      var a = line[0], b = line[line.length - 1];
-      var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.setAttribute('class', 'f4-line'); svg.setAttribute('viewBox', '0 0 70 60'); svg.setAttribute('preserveAspectRatio', 'none');
-      svg.setAttribute('aria-hidden', 'true');
-      svg.innerHTML = '<line x1="' + (a[1] * 10 + 5) + '" y1="' + (a[0] * 10 + 5) + '" x2="' + (b[1] * 10 + 5) + '" y2="' + (b[0] * 10 + 5) + '" vector-effect="non-scaling-stroke"/>';
-      grid.appendChild(svg);
+      layer.classList.toggle('f4-won', !!v.line);
+      for (var c = 0; c < COLS; c++) {
+        var tall = v.rows.filter(function (row) { return row[c]; }), top = tall.length ? who(tall[0][c]).name : '';
+        cols.children[c].setAttribute('aria-disabled', mine() ? 'false' : 'true');
+        cols.children[c].setAttribute('aria-label', 'Column ' + (c + 1) + (tall.length === ROWS ? ', full' : ', ' + (ROWS - tall.length) + ' spaces free') + (top ? ', top disc ' + top : ''));
+      }
+      GNC.plates(bar, api, v.players.map(function (id) { return { id: id, turn: m.status === 'active' && v.current === id }; }));
+      if (m.status !== 'active') help.textContent = v.winner ? who(v.winner).name + ' made four in a row.' : 'The grid is full: a draw.';
+      else if (mine()) help.textContent = touch ? 'Tap a column to see where your disc lands, then tap again.' : 'Click a column to drop your disc.';
+      else help.textContent = v.current ? who(v.current).name + ' to drop.' : '';
+      aim();
     }
 
     return {
       update: function (match, info) {
-        var prevRev = m ? m.rev : -1;
+        var arriving = GNC.arriving(m, match, info) && !!match.view.last;
         m = match; v = match.view;
-        var animate = m.rev !== lastSeen && prevRev >= 0 && m.rev > prevRev && v.last;
-        lastSeen = m.rev;
-        if (sel >= 0 && (!myTurn() || landing(sel) < 0)) sel = -1;
-        render(animate);
-        if (animate && v.last && v.last.player !== api.me) {
-          api.sound('drop');
-          api.announce(seatOf(v.last.player).name + ' dropped in column ' + (v.last.col + 1) + '.');
-        }
-        if (animate && m.status !== 'active') {
-          api.announce(v.winner ? seatOf(v.winner).name + ' wins with four in a row.' : 'Draw: the grid is full.');
-        }
+        if (sel >= 0 && landing(sel) < 0) sel = -1;
+        render(arriving);
+        if (!arriving) return;
+        until = Date.now() + 520;
+        setTimeout(function () { api.sound('drop'); }, 170 + v.last.row * 30);
+        if (v.last.player !== api.me) api.announce(who(v.last.player).name + ' dropped in column ' + (v.last.col + 1) + '.');
       },
-      destroy: function () { grid.removeEventListener('keydown', onKey); },
+      busy: function () { return until - Date.now(); },
+      hint: function (a) { sel = a.col; hover = -1; aim(); GNC.point(cols.children[a.col]); api.announce('Try column ' + (a.col + 1) + '.'); },
+      destroy: function () {},
     };
   }
 

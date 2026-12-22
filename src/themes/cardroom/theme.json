@@ -1,0 +1,77 @@
+{
+  "templateVersion": 1,
+  "id": "cardroom",
+  "name": "Card Room",
+  "version": "1.0.0",
+  "description": "Green baize, ivory card and brass under a low lamp.",
+  "colors": {
+    "table": "#12382b",
+    "tableText": "#f3f0df",
+    "tableMuted": "#a9c4b2",
+    "surface": "#f7f3e6",
+    "surfaceAlt": "#e6e4d0",
+    "surfaceText": "#17241d",
+    "muted": "#55614f",
+    "line": "rgba(23, 36, 29, 0.26)",
+    "accent": "#8a2f3b",
+    "accentText": "#fff7f2",
+    "focus": "#ffd76a",
+    "good": "#23693f",
+    "warn": "#866000",
+    "bad": "#9b2a2a",
+    "boardBase": "#6d3f24",
+    "boardLine": "#d9b56b",
+    "boardCell": "#e9dcb6",
+    "boardDark": "#2f6b4f",
+    "highlight": "#ffd76a",
+    "players": [
+      "#b3313c",
+      "#2a5da8",
+      "#e0ab2b",
+      "#6b4a9c"
+    ],
+    "playerText": [
+      "#ffffff",
+      "#ffffff",
+      "#1d1500",
+      "#ffffff"
+    ]
+  },
+  "symbols": [
+    "●",
+    "▲",
+    "■",
+    "◆"
+  ],
+  "typography": {
+    "display": "\"Iowan Old Style\", \"Palatino Linotype\", Palatino, \"Book Antiqua\", Georgia, serif",
+    "body": "\"Iowan Old Style\", \"Palatino Linotype\", Palatino, Georgia, serif",
+    "ui": "system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "numbers": "Georgia, \"Times New Roman\", serif",
+    "scale": 1
+  },
+  "textures": {
+    "table": "radial-gradient(ellipse 90% 70% at 50% 0%, rgba(255,240,190,0.16), transparent 70%), repeating-radial-gradient(circle at 30% 40%, rgba(255,255,255,0.018) 0 1px, transparent 1px 4px), linear-gradient(180deg, #1a4a39, #0c261d)",
+    "surface": "linear-gradient(180deg, #fbf8ee, #efeada)",
+    "board": "repeating-linear-gradient(90deg, rgba(0,0,0,0.07) 0 2px, transparent 2px 9px), linear-gradient(135deg, #7d4a2b, #55301a)",
+    "piece": "radial-gradient(circle at 35% 30%, rgba(255,255,255,0.45), rgba(255,255,255,0) 45%), radial-gradient(circle at 50% 60%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.28) 100%)"
+  },
+  "borders": {
+    "radius": "10px",
+    "small": "6px",
+    "width": "2px",
+    "frame": "0 0 0 3px #3b2112, 0 0 0 5px #c9a557, 0 12px 30px rgba(0,0,0,0.5)",
+    "shadow": "0 2px 6px rgba(0,0,0,0.25)"
+  },
+  "controls": {
+    "buttonRadius": "8px",
+    "buttonShadow": "inset 0 -2px 0 rgba(0,0,0,0.25), 0 1px 2px rgba(0,0,0,0.3)",
+    "buttonFace": "linear-gradient(180deg, #9d3a47, #78252f)",
+    "buttonQuiet": "linear-gradient(180deg, #fffdf5, #e6e1cb)"
+  },
+  "sounds": {
+    "palette": "wood",
+    "volume": 0.6
+  },
+  "artwork": {}
+}

@@ -22,7 +22,9 @@ GNC.replay = (function () {
 
   /** A sentence for one event. */
   function describe(rp, e) {
-    var p = e.public || {}, who = nameOf(rp, p.player || e.actor);
+    var p = e.public || {}, who = nameOf(rp, p.player || e.actor), mod = GNC.games[rp.game.id];
+    var own = mod && mod.describe && mod.describe(rp, e, who, function (id) { return nameOf(rp, id); });      // the game's own words, if it has any
+    if (own) return own;
     switch (e.type) {
       case 'start': return 'The game begins.';
       case 'end': {

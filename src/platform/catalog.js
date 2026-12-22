@@ -42,14 +42,24 @@ GN.catalog = (function () {
   }
 
   function describe() {
-    return Object.keys(GN.games).sort().map(function (id) {
+    // the order of src/config/names.js is the order on the shelf; unlisted games follow
+    var shelf = Object.keys(GN.NAMES.games);
+    var place = function (id) { var i = shelf.indexOf(id); return i < 0 ? shelf.length : i; };
+    return Object.keys(GN.games).sort(function (a, b) { return place(a) - place(b) || (a < b ? -1 : 1); }).map(function (id) {
       var g = check(GN.games[id]);
       return {
         id: g.id, name: GN.NAMES.games[g.id] || g.name || g.id, description: g.description || '',
         players: g.players, options: g.options || [], version: g.version, rulesVersion: g.rulesVersion,
         minutes: g.minutes || null,
+        computer: computer(g),
       };
     });
+  }
+
+  /** What a game offers against the computer, or null: how many opponents, hints, fixed options. */
+  function computer(g) {
+    var b = (GN.bots || {})[g.id];
+    return b ? { max: g.players.max - 1, hints: b.hints !== false, force: b.force || null } : null;
   }
 
   function themes() {
@@ -61,5 +71,5 @@ GN.catalog = (function () {
     return ok ? id : ((GN.THEMES || [])[0] || { id: 'walnut' }).id;
   }
 
-  return { game: game, check: check, options: options, describe: describe, themes: themes, theme: theme };
+  return { game: game, check: check, options: options, describe: describe, computer: computer, themes: themes, theme: theme };
 })();

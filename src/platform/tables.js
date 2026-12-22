@@ -45,7 +45,29 @@ GN.tables = (function () {
     var m = store().get('Members', id);
     return m ? m.name : '(unknown)';
   }
-  function seatName(s) { return s.bot ? 'Computer' : nameOf(s.member_id); }
+  /** 'Computer', or 'Computer 2' and up when a table has several. */
+  function seatName(s, t) {
+    if (!s.bot) return nameOf(s.member_id);
+    var i = t.seats.filter(function (x) { return x.bot; }).map(function (x) { return x.member_id; }).indexOf(s.member_id);
+    return i > 0 ? 'Computer ' + (i + 1) : 'Computer';
+  }
+  function hasBot(t) { return t.seats.some(function (s) { return s.bot; }); }
+
+  /**
+   * Seat between one and (the game's maximum - 1) computers, always ready. A computer
+   * table is private: the people at it are its host and nobody else.
+   */
+  function seatComputers(t, g, wanted) {
+    var info = GN.catalog.computer(g);
+    if (!info) GN.fail('This game has no computer opponent.', 'BAD_REQUEST');
+    var people = t.seats.filter(function (s) { return !s.bot; });
+    var n = Math.max(1, Math.min(info.max, Number.isInteger(wanted) ? wanted : 1));
+    n = Math.max(n, g.players.min - people.length);
+    t.seats = people;
+    for (var i = 0; i < n; i++) t.seats.push({ member_id: t.id + '-bot' + (i ? i + 1 : ''), bot: true, ready: true, joined_at: now() });
+    Object.keys(info.force || {}).forEach(function (k) { t.options.game[k] = info.force[k]; });
+    t.options.inviteOnly = true;
+  }
 
   function view(t, me, opts) {
     var g = GN.catalog.game(t.game_id);
@@ -59,11 +81,11 @@ GN.tables = (function () {
       });
     return {
       id: t.id, share_key: t.share_key, title: t.title, host_id: t.host_id, game_id: t.game_id,
-      game_name: GN.NAMES.games[t.game_id] || t.game_id, players: t.seats.some(function (s) { return s.bot; }) ? { min: 2, max: 2 } : g.players, theme_id: t.theme_id,
+      game_name: GN.NAMES.games[t.game_id] || t.game_id, players: hasBot(t) ? { min: t.seats.length, max: t.seats.length } : g.players, theme_id: t.theme_id,
       options: t.options, status: t.status, current_match_id: t.current_match_id, match_count: t.match_count,
       rev: t.rev, created: t.created, updated: t.updated, meet_url: t.meet_url || '',
       seats: t.seats.map(function (s) {
-        return { member_id: s.member_id, name: seatName(s), bot: !!s.bot, ready: !!s.ready,
+        return { member_id: s.member_id, name: seatName(s, t), bot: !!s.bot, ready: !!s.ready,
           here: !s.bot && here.indexOf(s.member_id) >= 0, host: s.member_id === t.host_id };
       }),
       invited: { members: (t.invited.members || []).map(function (id) { return { id: id, name: nameOf(id) }; }),
@@ -155,6 +177,7 @@ GN.tables = (function () {
   return {
     view: view,
     startBlock: startBlock,
+    seatName: seatName,
 
     create: function (token, spec, actionId) {
       if (typeof actionId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(actionId)) GN.fail('Please reload the page and try again.', 'BAD_REQUEST');
@@ -168,7 +191,6 @@ GN.tables = (function () {
         })[0];
         if (prior) { repairStart(prior); return { ok: true, duplicate: true, table: view(prior, me) }; }
         var g = GN.catalog.game(spec.gameId);
-        if (spec.computer && g.id !== 'wordwright') GN.fail('This game has no computer opponent.', 'BAD_REQUEST');
         var computer = spec.computer === true;
         var t = {
           id: GN.deps.newId(10), share_key: GN.deps.newId(16),
@@ -181,8 +203,8 @@ GN.tables = (function () {
           match_count: 0, rev: 0, created_action: actionId, created: now(), updated: now(), actions: [],
         };
         if (computer) {
-          t.options.game.dictionary = true;
-          t.seats.push({ member_id: t.id + '-bot', bot: true, ready: true, joined_at: now() });
+          t.options.level = GN.level(spec.level);
+          seatComputers(t, g, spec.computers);
           var matchId = t.id + '-1';
           GN.matches.createForTable(t, matchId);
           t.status = 'playing'; t.current_match_id = matchId; t.match_count = 1;
@@ -216,7 +238,7 @@ GN.tables = (function () {
         if (seated(t, me.id)) GN.fail('You already have a seat.', 'SEATED');
         if (t.status !== 'open') GN.fail('A game is in progress at this table.', 'PLAYING');
         if (!invitedOk(t, me.id)) GN.fail('This table is invite-only.', 'FORBIDDEN');
-        if (t.seats.some(function (s) { return s.bot; })) GN.fail('This computer table has two seats.', 'FULL');
+        if (hasBot(t)) GN.fail('This is a private game against the computer.', 'FULL');
         var g = GN.catalog.game(t.game_id);
         if (t.seats.length >= g.players.max) GN.fail('The table is full.', 'FULL');
         t.seats.push({ member_id: me.id, ready: false, joined_at: now() });
@@ -252,11 +274,12 @@ GN.tables = (function () {
         if (t.status !== 'open') GN.fail('Finish or end the current game first.', 'PLAYING');
         spec = spec && typeof spec === 'object' ? spec : {};
         var g = GN.catalog.game(spec.gameId || t.game_id);
-        if (t.seats.some(function (s) { return s.bot; }) && g.id !== 'wordwright') GN.fail('Computer tables only support Wordwright.', 'BAD_REQUEST');
-        if (t.seats.length > g.players.max) {
+        var solo = hasBot(t);
+        if (!solo && t.seats.length > g.players.max) {
           GN.fail((GN.NAMES.games[g.id] || g.id) + ' allows at most ' + g.players.max + ' players; ' +
             t.seats.length + ' are seated.', 'TOO_MANY');
         }
+        var level = t.options.level;
         t.game_id = g.id;
         if (spec.themeId !== undefined) t.theme_id = GN.catalog.theme(spec.themeId);
         t.options = {
@@ -264,7 +287,10 @@ GN.tables = (function () {
           autostart: spec.autostart !== undefined ? spec.autostart === true : t.options.autostart,
           inviteOnly: spec.inviteOnly !== undefined ? spec.inviteOnly === true : t.options.inviteOnly,
         };
-        if (t.seats.some(function (s) { return s.bot; })) { t.options.game.dictionary = true; t.options.inviteOnly = true; }
+        if (solo) {
+          t.options.level = GN.level(spec.level !== undefined ? spec.level : level);
+          seatComputers(t, g, spec.computers !== undefined ? spec.computers : t.seats.length - 1);
+        }
         if (spec.title !== undefined) t.title = cleanTitle(spec.title, t.title);
         t.seats.forEach(function (s) { s.ready = !!s.bot; });
         return {};
@@ -275,7 +301,7 @@ GN.tables = (function () {
       if (GN.util.jsonSize(spec) > 4000) GN.fail('That request is too large.', 'BAD_REQUEST');
       return mutate(token, tableId, req, function (t, me) {
         requireHost(t, me);
-        if (t.seats.some(function (s) { return s.bot; })) GN.fail('Computer tables cannot invite another player.', 'BAD_REQUEST');
+        if (hasBot(t)) GN.fail('Computer tables cannot invite another player.', 'BAD_REQUEST');
         spec = spec && typeof spec === 'object' ? spec : {};
         var ids = Array.isArray(spec.members) ? spec.members.filter(function (id) { return GN.util.isId(id); }) : [];
         var emails = Array.isArray(spec.emails) ? spec.emails.map(function (e) { return String(e).trim(); }) : [];

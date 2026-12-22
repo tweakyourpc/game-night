@@ -9,11 +9,17 @@ var GN = typeof GN !== 'undefined' ? GN : {};
 GN.NAMES = {
   platform: 'Game Night',
   games: {
+    // this is also the order on the lobby shelf
     wordwright: 'Wordwright',
+    chess: 'Chess',
+    eights: 'Crazy Eights',
+    seabattle: 'Sea Battle',
     fourinarow: 'Four in a Row',
-    dots: 'Dots and Boxes',
     checkers: 'Checkers',
+    reversi: 'Reversi',
+    mancala: 'Mancala',
     fivefold: 'Fivefold',          // the five-dice scorecard game; rename freely
+    dots: 'Dots and Boxes',
     tictactoe: 'Tic-tac-toe',
   },
 };
@@ -29,6 +35,8 @@ var GN = typeof GN !== 'undefined' ? GN : {};
 GN.THEMES = [
   { id: 'walnut', name: 'Walnut Parlor', version: '1.0.0' },
   { id: 'slate', name: 'Slate Study', version: '1.0.0' },
+  { id: 'cardroom', name: 'Card Room', version: '1.0.0' },
+  { id: 'midnight', name: 'Midnight Arcade', version: '1.0.0' },
 ];
 
 
@@ -146,6 +154,7 @@ GN.api = (function () {
     match: [2, function (t, id) { return GN.matches.get(t, id); }],
     act: [4, function (t, id, action, req) { return GN.matches.act(t, id, action, req); }],
     botTurn: [3, function (t, id, rev) { return GN.matches.botTurn(t, id, rev); }],
+    hint: [2, function (t, id) { return GN.matches.hint(t, id); }],
     query: [3, function (t, id, q) { return GN.matches.query(t, id, q); }],
     abandon: [3, function (t, id, req) { return GN.matches.abandon(t, id, req); }],
     asset: [3, function (t, game, name) { return GN.assets.get(t, game, name); }],
@@ -271,14 +280,24 @@ GN.catalog = (function () {
   }
 
   function describe() {
-    return Object.keys(GN.games).sort().map(function (id) {
+    // the order of src/config/names.js is the order on the shelf; unlisted games follow
+    var shelf = Object.keys(GN.NAMES.games);
+    var place = function (id) { var i = shelf.indexOf(id); return i < 0 ? shelf.length : i; };
+    return Object.keys(GN.games).sort(function (a, b) { return place(a) - place(b) || (a < b ? -1 : 1); }).map(function (id) {
       var g = check(GN.games[id]);
       return {
         id: g.id, name: GN.NAMES.games[g.id] || g.name || g.id, description: g.description || '',
         players: g.players, options: g.options || [], version: g.version, rulesVersion: g.rulesVersion,
         minutes: g.minutes || null,
+        computer: computer(g),
       };
     });
+  }
+
+  /** What a game offers against the computer, or null: how many opponents, hints, fixed options. */
+  function computer(g) {
+    var b = (GN.bots || {})[g.id];
+    return b ? { max: g.players.max - 1, hints: b.hints !== false, force: b.force || null } : null;
   }
 
   function themes() {
@@ -290,7 +309,7 @@ GN.catalog = (function () {
     return ok ? id : ((GN.THEMES || [])[0] || { id: 'walnut' }).id;
   }
 
-  return { game: game, check: check, options: options, describe: describe, themes: themes, theme: theme };
+  return { game: game, check: check, options: options, describe: describe, computer: computer, themes: themes, theme: theme };
 })();
 
 
@@ -701,8 +720,8 @@ GN.lobby = (function () {
         return {
           id: t.id, title: t.title, game_id: t.game_id, game_name: GN.NAMES.games[t.game_id] || t.game_id,
           theme_id: t.theme_id, host: names[t.host_id] || '(unknown)', host_id: t.host_id, status: t.status,
-          seats: t.seats.map(function (s) { return { member_id: s.member_id, name: s.bot ? 'Computer' : names[s.member_id] || '(unknown)', bot: !!s.bot, ready: !!s.ready }; }),
-          players: t.seats.some(function (s) { return s.bot; }) ? { min: 2, max: 2 } : g.players, inviteOnly: !!t.options.inviteOnly,
+          seats: t.seats.map(function (s) { return { member_id: s.member_id, name: s.bot ? GN.tables.seatName(s, t) : names[s.member_id] || '(unknown)', bot: !!s.bot, ready: !!s.ready }; }),
+          players: t.seats.some(function (s) { return s.bot; }) ? { min: t.seats.length, max: t.seats.length } : g.players, inviteOnly: !!t.options.inviteOnly,
           invited: (t.invited.members || []).indexOf(me.id) >= 0, meet: !!t.meet_url,
           current_match_id: t.current_match_id, updated: t.updated, created: t.created, match_count: t.match_count,
         };
@@ -907,9 +926,9 @@ GN.matches = (function () {
     return mem ? mem.name : '(unknown)';
   }
 
-  function ctxFor(m) {
+  function ctxFor(m, level) {
     return { rng: GN.deps.rng, now: now(), services: GN.deps.services, options: m.options,
-      players: m.players.map(function (p) { return p.id; }) };
+      players: m.players.map(function (p) { return p.id; }), level: GN.level(level) };
   }
 
   function isPlayer(m, memberId) {
@@ -950,9 +969,13 @@ GN.matches = (function () {
     var existing = store().get('Matches', matchId);
     if (existing) return existing;
     var g = GN.catalog.game(table.game_id);
-    var players = table.seats.map(function (s) { return { id: s.member_id, name: s.bot ? 'Computer' : nameOf(s.member_id), bot: !!s.bot }; });
+    var players = table.seats.map(function (s) {
+      var p = { id: s.member_id, name: s.bot ? GN.tables.seatName(s, table) : nameOf(s.member_id), bot: !!s.bot };
+      if (s.bot) p.level = GN.level(table.options.level);
+      return p;
+    });
     var opts = GN.catalog.options(g, table.options && table.options.game);
-    var ctx = { rng: GN.deps.rng, now: now(), services: GN.deps.services, options: opts,
+    var ctx = { rng: GN.deps.rng, now: now(), services: GN.deps.services, options: opts, round: table.match_count || 0,
       players: players.map(function (p) { return p.id; }) };
     var state = g.setup(ctx);
     var m = {
@@ -1065,18 +1088,33 @@ GN.matches = (function () {
       store().refresh();
       var me = GN.identity.auth(token), m = load(matchId);
       if (!m.players.some(function (p) { return p.id === me.id && !p.bot; })) GN.fail('You are not playing in this game.', 'FORBIDDEN');
-      var bot = m.players.filter(function (p) { return p.bot; })[0];
-      if (!bot || !GN.bots || !GN.bots[m.game_id]) GN.fail('This game has no computer opponent.', 'BAD_REQUEST');
+      var bots = m.players.filter(function (p) { return p.bot; });
+      if (!bots.length || !GN.bots || !GN.bots[m.game_id]) GN.fail('This game has no computer opponent.', 'BAD_REQUEST');
       var req = { expectedRevision: expectedRevision, actionId: 'bot_' + expectedRevision };
       var done = GN.util.findAction(m.actions, req.actionId);
-      if (done) return commitMove(m, bot.id, {}, req, me);
+      if (done) return commitMove(m, done.player, {}, req, me);
       if (expectedRevision !== m.rev) return { ok: false, code: 'STALE', match: viewFor(m, me), error: 'The game changed a moment ago.' };
-      if (m.status !== 'active' || GN.catalog.game(m.game_id).actors(m.state).indexOf(bot.id) < 0) GN.fail("It's not the computer's turn.", 'NOT_YOUR_TURN');
-      var action = GN.bots[m.game_id].choose(m.state, bot.id, ctxFor(m));
+      var acting = m.status === 'active' ? GN.catalog.game(m.game_id).actors(m.state) : [];
+      var bot = bots.filter(function (p) { return acting.indexOf(p.id) >= 0; })[0];
+      if (!bot) GN.fail("It's not the computer's turn.", 'NOT_YOUR_TURN');
+      var action = GN.bots[m.game_id].choose(GN.util.clone(m.state), bot.id, ctxFor(m, bot.level));
       return commitMove(m, bot.id, action, req, me);
     });
     if (out.ok && !out.duplicate) GN.outbox.flushQuietly();
     return out;
+  }
+
+  /**
+   * A suggested move, only in games against the computer. The bot plays the asker's
+   * seat, so it uses exactly what that player may see. Nothing is written.
+   */
+  function hint(token, matchId) {
+    var me = GN.identity.auth(token), m = load(matchId);
+    if (!isPlayer(m, me.id)) GN.fail('You are not playing in this game.', 'FORBIDDEN');
+    var bot = (GN.bots || {})[m.game_id];
+    if (!bot || bot.hints === false || !m.players.some(function (p) { return p.bot; })) GN.fail('Hints are for games against the computer.', 'BAD_REQUEST');
+    if (m.status !== 'active' || GN.catalog.game(m.game_id).actors(m.state).indexOf(me.id) < 0) GN.fail("It's not your turn.", 'NOT_YOUR_TURN');
+    return { ok: true, rev: m.rev, action: bot.choose(GN.util.clone(m.state), me.id, ctxFor(m, 'hard')) };
   }
 
   /** A read-only question for the game (e.g. Wordwright's live score preview). */
@@ -1130,7 +1168,7 @@ GN.matches = (function () {
   }
 
   return {
-    act: act, botTurn: botTurn, abandon: abandon, query: query, get: get, load: load, viewFor: viewFor, createForTable: createForTable,
+    act: act, botTurn: botTurn, hint: hint, abandon: abandon, query: query, get: get, load: load, viewFor: viewFor, createForTable: createForTable,
     followups: followups, followupsQuietly: followupsQuietly, isPlayer: isPlayer,
   };
 })();
@@ -1349,6 +1387,86 @@ GN.recordOf = function (table, row) {
 };
 
 
+// ---- src/platform/search.js
+/**
+ * Look-ahead for computer opponents: minimax with alpha-beta pruning and iterative
+ * deepening, capped by positions and by time so a turn always fits inside an Apps
+ * Script request. Works for games where a player may move twice running (multi-jumps,
+ * extra turns), because each position says whose move it is.
+ *
+ * spec = {
+ *   state,                 a light position made by the game's bot.js
+ *   moves(s) -> [move],    legal moves, best guesses first
+ *   play(s, move) -> s2,   a NEW position
+ *   mine(s) -> bool,       is it the computer's move in s?
+ *   over(s) -> bool,
+ *   score(s) -> number     from the computer's point of view; a win is about +/-100000
+ * }
+ * limits = { depth, nodes, ms, slack, blunder, rng }
+ *   slack: any move within this many points of the best may be chosen (gentler play)
+ *   blunder: chance of picking any legal move at all
+ */
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.bots = GN.bots || {};
+
+GN.search = (function () {
+  var STOP = { stop: true };
+
+  function best(spec, limits) {
+    var rng = limits.rng || Math.random;
+    var root = spec.moves(spec.state);
+    if (root.length < 2) return root[0] || null;
+    if (limits.blunder && rng() < limits.blunder) return root[Math.floor(rng() * root.length)];
+    root = GN.util.shuffle(root.slice(), rng);             // equal moves are not always the same move
+    var maxNodes = limits.nodes || 20000, until = Date.now() + (limits.ms || 1500), nodes = 0;
+
+    function value(s, depth, a, b) {
+      nodes++;
+      if (nodes > maxNodes || (nodes % 128 === 0 && Date.now() > until)) throw STOP;
+      if (spec.over(s)) { var end = spec.score(s); return end > 0 ? end + depth : end < 0 ? end - depth : 0; }
+      if (depth <= 0) return spec.score(s);
+      var list = spec.moves(s), max = spec.mine(s), out = max ? -Infinity : Infinity;
+      if (!list.length) return spec.score(s);
+      for (var i = 0; i < list.length; i++) {
+        var v = value(spec.play(s, list[i]), depth - 1, a, b);
+        if (max) { if (v > out) out = v; if (v > a) a = v; } else { if (v < out) out = v; if (v < b) b = v; }
+        if (a >= b) break;
+      }
+      return out;
+    }
+
+    var ranked = root.map(function (m) { return { move: m, v: 0 }; });
+    for (var d = 0; d < (limits.depth || 1); d++) {
+      var pass = [], top = -Infinity;
+      try {
+        for (var i = 0; i < ranked.length; i++) {
+          // with slack every move needs its true value; without it only the best does
+          var v = value(spec.play(spec.state, ranked[i].move), d, limits.slack ? -Infinity : top, Infinity);
+          pass.push({ move: ranked[i].move, v: v });
+          if (v > top) top = v;
+        }
+      } catch (e) {
+        if (e !== STOP) throw e;
+        break;                                             // keep the last finished depth
+      }
+      ranked = pass.sort(function (x, y) { return y.v - x.v; });
+      if (ranked[0].v > 90000) break;                      // a forced win needs no deeper look
+    }
+    if (limits.slack) {
+      var near = ranked.filter(function (r) { return r.v >= ranked[0].v - limits.slack; });
+      return near[Math.floor(rng() * near.length)].move;
+    }
+    return ranked[0].move;
+  }
+
+  return { best: best };
+})();
+
+/** The levels a person can choose. A bot reads ctx.level; anything unknown is 'normal'. */
+GN.LEVELS = [{ id: 'easy', name: 'Easy' }, { id: 'normal', name: 'Medium' }, { id: 'hard', name: 'Hard' }];
+GN.level = function (v) { return GN.LEVELS.some(function (l) { return l.id === v; }) ? v : 'normal'; };
+
+
 // ---- src/platform/sync.js
 /**
  * Cache hints for cheap polling, and presence.
@@ -1459,7 +1577,29 @@ GN.tables = (function () {
     var m = store().get('Members', id);
     return m ? m.name : '(unknown)';
   }
-  function seatName(s) { return s.bot ? 'Computer' : nameOf(s.member_id); }
+  /** 'Computer', or 'Computer 2' and up when a table has several. */
+  function seatName(s, t) {
+    if (!s.bot) return nameOf(s.member_id);
+    var i = t.seats.filter(function (x) { return x.bot; }).map(function (x) { return x.member_id; }).indexOf(s.member_id);
+    return i > 0 ? 'Computer ' + (i + 1) : 'Computer';
+  }
+  function hasBot(t) { return t.seats.some(function (s) { return s.bot; }); }
+
+  /**
+   * Seat between one and (the game's maximum - 1) computers, always ready. A computer
+   * table is private: the people at it are its host and nobody else.
+   */
+  function seatComputers(t, g, wanted) {
+    var info = GN.catalog.computer(g);
+    if (!info) GN.fail('This game has no computer opponent.', 'BAD_REQUEST');
+    var people = t.seats.filter(function (s) { return !s.bot; });
+    var n = Math.max(1, Math.min(info.max, Number.isInteger(wanted) ? wanted : 1));
+    n = Math.max(n, g.players.min - people.length);
+    t.seats = people;
+    for (var i = 0; i < n; i++) t.seats.push({ member_id: t.id + '-bot' + (i ? i + 1 : ''), bot: true, ready: true, joined_at: now() });
+    Object.keys(info.force || {}).forEach(function (k) { t.options.game[k] = info.force[k]; });
+    t.options.inviteOnly = true;
+  }
 
   function view(t, me, opts) {
     var g = GN.catalog.game(t.game_id);
@@ -1473,11 +1613,11 @@ GN.tables = (function () {
       });
     return {
       id: t.id, share_key: t.share_key, title: t.title, host_id: t.host_id, game_id: t.game_id,
-      game_name: GN.NAMES.games[t.game_id] || t.game_id, players: t.seats.some(function (s) { return s.bot; }) ? { min: 2, max: 2 } : g.players, theme_id: t.theme_id,
+      game_name: GN.NAMES.games[t.game_id] || t.game_id, players: hasBot(t) ? { min: t.seats.length, max: t.seats.length } : g.players, theme_id: t.theme_id,
       options: t.options, status: t.status, current_match_id: t.current_match_id, match_count: t.match_count,
       rev: t.rev, created: t.created, updated: t.updated, meet_url: t.meet_url || '',
       seats: t.seats.map(function (s) {
-        return { member_id: s.member_id, name: seatName(s), bot: !!s.bot, ready: !!s.ready,
+        return { member_id: s.member_id, name: seatName(s, t), bot: !!s.bot, ready: !!s.ready,
           here: !s.bot && here.indexOf(s.member_id) >= 0, host: s.member_id === t.host_id };
       }),
       invited: { members: (t.invited.members || []).map(function (id) { return { id: id, name: nameOf(id) }; }),
@@ -1569,6 +1709,7 @@ GN.tables = (function () {
   return {
     view: view,
     startBlock: startBlock,
+    seatName: seatName,
 
     create: function (token, spec, actionId) {
       if (typeof actionId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(actionId)) GN.fail('Please reload the page and try again.', 'BAD_REQUEST');
@@ -1582,7 +1723,6 @@ GN.tables = (function () {
         })[0];
         if (prior) { repairStart(prior); return { ok: true, duplicate: true, table: view(prior, me) }; }
         var g = GN.catalog.game(spec.gameId);
-        if (spec.computer && g.id !== 'wordwright') GN.fail('This game has no computer opponent.', 'BAD_REQUEST');
         var computer = spec.computer === true;
         var t = {
           id: GN.deps.newId(10), share_key: GN.deps.newId(16),
@@ -1595,8 +1735,8 @@ GN.tables = (function () {
           match_count: 0, rev: 0, created_action: actionId, created: now(), updated: now(), actions: [],
         };
         if (computer) {
-          t.options.game.dictionary = true;
-          t.seats.push({ member_id: t.id + '-bot', bot: true, ready: true, joined_at: now() });
+          t.options.level = GN.level(spec.level);
+          seatComputers(t, g, spec.computers);
           var matchId = t.id + '-1';
           GN.matches.createForTable(t, matchId);
           t.status = 'playing'; t.current_match_id = matchId; t.match_count = 1;
@@ -1630,7 +1770,7 @@ GN.tables = (function () {
         if (seated(t, me.id)) GN.fail('You already have a seat.', 'SEATED');
         if (t.status !== 'open') GN.fail('A game is in progress at this table.', 'PLAYING');
         if (!invitedOk(t, me.id)) GN.fail('This table is invite-only.', 'FORBIDDEN');
-        if (t.seats.some(function (s) { return s.bot; })) GN.fail('This computer table has two seats.', 'FULL');
+        if (hasBot(t)) GN.fail('This is a private game against the computer.', 'FULL');
         var g = GN.catalog.game(t.game_id);
         if (t.seats.length >= g.players.max) GN.fail('The table is full.', 'FULL');
         t.seats.push({ member_id: me.id, ready: false, joined_at: now() });
@@ -1666,11 +1806,12 @@ GN.tables = (function () {
         if (t.status !== 'open') GN.fail('Finish or end the current game first.', 'PLAYING');
         spec = spec && typeof spec === 'object' ? spec : {};
         var g = GN.catalog.game(spec.gameId || t.game_id);
-        if (t.seats.some(function (s) { return s.bot; }) && g.id !== 'wordwright') GN.fail('Computer tables only support Wordwright.', 'BAD_REQUEST');
-        if (t.seats.length > g.players.max) {
+        var solo = hasBot(t);
+        if (!solo && t.seats.length > g.players.max) {
           GN.fail((GN.NAMES.games[g.id] || g.id) + ' allows at most ' + g.players.max + ' players; ' +
             t.seats.length + ' are seated.', 'TOO_MANY');
         }
+        var level = t.options.level;
         t.game_id = g.id;
         if (spec.themeId !== undefined) t.theme_id = GN.catalog.theme(spec.themeId);
         t.options = {
@@ -1678,7 +1819,10 @@ GN.tables = (function () {
           autostart: spec.autostart !== undefined ? spec.autostart === true : t.options.autostart,
           inviteOnly: spec.inviteOnly !== undefined ? spec.inviteOnly === true : t.options.inviteOnly,
         };
-        if (t.seats.some(function (s) { return s.bot; })) { t.options.game.dictionary = true; t.options.inviteOnly = true; }
+        if (solo) {
+          t.options.level = GN.level(spec.level !== undefined ? spec.level : level);
+          seatComputers(t, g, spec.computers !== undefined ? spec.computers : t.seats.length - 1);
+        }
         if (spec.title !== undefined) t.title = cleanTitle(spec.title, t.title);
         t.seats.forEach(function (s) { s.ready = !!s.bot; });
         return {};
@@ -1689,7 +1833,7 @@ GN.tables = (function () {
       if (GN.util.jsonSize(spec) > 4000) GN.fail('That request is too large.', 'BAD_REQUEST');
       return mutate(token, tableId, req, function (t, me) {
         requireHost(t, me);
-        if (t.seats.some(function (s) { return s.bot; })) GN.fail('Computer tables cannot invite another player.', 'BAD_REQUEST');
+        if (hasBot(t)) GN.fail('Computer tables cannot invite another player.', 'BAD_REQUEST');
         spec = spec && typeof spec === 'object' ? spec : {};
         var ids = Array.isArray(spec.members) ? spec.members.filter(function (id) { return GN.util.isId(id); }) : [];
         var emails = Array.isArray(spec.emails) ? spec.emails.map(function (e) { return String(e).trim(); }) : [];
@@ -1829,6 +1973,17 @@ GN.util = {
       var t = arr[i]; arr[i] = arr[j]; arr[j] = t;
     }
     return arr;
+  },
+
+  /**
+   * Which seat goes first, from the table's "who goes first" option: 'seat' (always the
+   * first seat), 'random', or 'alternate' (each rematch passes it to the next seat).
+   */
+  firstSeat: function (ctx, choice) {
+    var n = ctx.players.length;
+    if (choice === 'random') return Math.floor(ctx.rng() * n);
+    if (choice === 'alternate') return (ctx.round || 0) % n;
+    return 0;
   },
 
   /** JSON size guard for anything a browser sends. */
@@ -2064,17 +2219,17 @@ GN.games.checkers = (function () {
   }
 
   return {
-    id: 'checkers', name: 'Checkers', version: '1.0.0', rulesVersion: 1, minutes: 30,
+    id: 'checkers', name: 'Checkers', version: '1.1.0', rulesVersion: 1, minutes: 30,
     description: 'American draughts on an 8 × 8 board. Jump to capture, captures are compulsory, and reach the far side to crown a king.',
     players: { min: 2, max: 2 },
     options: [
-      { id: 'dark', label: 'Who plays Dark (moves first)', type: 'choice', default: 'seat',
-        choices: [{ value: 'seat', label: 'The first seat (usually the host)' }, { value: 'random', label: 'Decided at random' }] },
+      { id: 'dark', label: 'Who plays Dark (moves first)', type: 'choice', default: 'alternate',
+        choices: [{ value: 'alternate', label: 'Take turns playing Dark' }, { value: 'seat', label: 'The first seat (usually the host)' }, { value: 'random', label: 'Decided at random' }] },
     ],
     anytime: ['resign', 'offer-draw', 'accept-draw', 'decline-draw', 'withdraw-draw'],
 
     setup: function (ctx) {
-      return K.setup(ctx.players, ctx.options.dark === 'random' ? Math.floor(ctx.rng() * 2) : 0);
+      return K.setup(ctx.players, GN.util.firstSeat(ctx, ctx.options.dark));
     },
 
     actors: function (s) { return s.status === 'active' ? [s.players[s.turn]] : []; },
@@ -2114,6 +2269,453 @@ GN.games.checkers = (function () {
       var name = function (id) { return (players.filter(function (p) { return p.id === id; })[0] || {}).name || '?'; };
       if (s.status === 'finished') return s.winner ? name(s.winner) + ' won (' + s.reason + ')' : 'Draw (' + s.reason + ')';
       return name(s.players[0]) + ' ' + K.count(s.rows, 0) + ' · ' + name(s.players[1]) + ' ' + K.count(s.rows, 1) + ' pieces';
+    },
+  };
+})();
+
+
+// ---- src/games/checkers/bot.js
+/** Checkers opponent: material, advancement and a guarded back row, a few moves deep. */
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.bots = GN.bots || {};
+
+GN.bots.checkers = (function () {
+  return {
+    choose: function (state, me, ctx) {
+      var K = GN.checkers, seat = state.players.indexOf(me);
+      /** Rows are copied and pieces shared: a crowned piece is replaced, never changed. */
+      var after = function (s, m) {
+        var o = s.turn, rows = s.rows.map(function (row) { return row.slice(); }), p = rows[m.from[0]][m.from[1]];
+        var crowned = !p.k && m.to[0] === (o ? 7 : 0);
+        rows[m.from[0]][m.from[1]] = null;
+        rows[m.to[0]][m.to[1]] = crowned ? { o: o, k: true } : p;
+        if (m.capture) rows[m.capture[0]][m.capture[1]] = null;
+        var more = m.capture && !crowned && K.jumpsFrom(rows, m.to[0], m.to[1]).length;
+        return { rows: rows, turn: more ? o : 1 - o, continuing: more ? m.to : null, list: null };
+      };
+      var moves = function (s) { return s.list || (s.list = K.legal(s, s.turn)); };
+      var spec = {
+        state: { rows: state.rows, turn: state.turn, continuing: state.continuing, list: null },
+        moves: moves,
+        play: after,
+        mine: function (s) { return s.turn === seat; },
+        over: function (s) { return !moves(s).length; },            // no pieces or no move: that side has lost
+        score: function (s) {
+          if (!moves(s).length) return s.turn === seat ? -100000 : 100000;
+          var v = 0;
+          for (var r = 0; r < 8; r++) for (var c = 0; c < 8; c++) {
+            var p = s.rows[r][c];
+            if (!p) continue;
+            var up = p.o === 0 ? 7 - r : r;                       // rows advanced
+            var worth = p.k ? 175 + (c > 0 && c < 7 && r > 0 && r < 7 ? 8 : 0) : 100 + up * 3 + (up === 0 ? 10 : 0) + (c > 1 && c < 6 ? 3 : 0);
+            v += p.o === seat ? worth : -worth;
+          }
+          return v;
+        },
+      };
+      var l = { easy: { depth: 1, slack: 25, blunder: 0.1 }, normal: { depth: 4, slack: 3, nodes: 12000 }, hard: { depth: 8, nodes: 25000 } }[GN.level(ctx.level)];
+      l.rng = ctx.rng;
+      var m = GN.search.best(spec, l);
+      return { type: 'move', from: m.from, to: m.to };
+    },
+  };
+})();
+
+
+// ---- src/games/chess/rules.js
+/**
+ * Chess for two players, with the full rules of movement: castling, en passant,
+ * promotion to any piece, check, checkmate and stalemate.
+ *
+ *  - Drawn by stalemate, agreement, or when neither side has enough left to mate.
+ *  - PLATFORM RULE: threefold repetition and fifty moves without a capture or pawn move
+ *    end the game as a draw at once, without anybody claiming it.
+ *  - Either player may resign or offer a draw at any time. An offer lapses when the
+ *    opponent moves instead of answering.
+ *
+ * board is 64 characters, a8 first and h1 last (row 0 is rank 8): '.', 'PNBRQK' for White
+ * and 'pnbrqk' for Black. players[0] is White. castle lists the castling still allowed
+ * ('KQkq'); ep is the square a pawn has just passed over, or -1.
+ */
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.games = GN.games || {};
+
+GN.chess = (function () {
+  var START = 'rnbqkbnrpppppppp................................PPPPPPPPRNBQKBNR';
+  var KNIGHT = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+  var STRAIGHT = [[-1, 0], [1, 0], [0, -1], [0, 1]], SLANT = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+  var ALL = STRAIGHT.concat(SLANT);
+  var CORNERS = { 0: 'q', 7: 'k', 56: 'Q', 63: 'K' };
+
+  function seatOfPiece(x) { return x === '.' ? -1 : x < 'a' ? 0 : 1; }
+  function kingAt(b, seat) { return b.indexOf(seat ? 'k' : 'K'); }
+
+  /** Is square sq attacked by `by`'s pieces? b is an array of 64 characters. */
+  function attacked(b, sq, by) {
+    var r = sq >> 3, c = sq & 7, i, rr, cc, x;
+    var P = by ? 'p' : 'P', N = by ? 'n' : 'N', B = by ? 'b' : 'B', R = by ? 'r' : 'R', Q = by ? 'q' : 'Q', K = by ? 'k' : 'K';
+    rr = r + (by ? -1 : 1);                                     // where a pawn that attacks sq would stand
+    if (rr >= 0 && rr < 8 && ((c > 0 && b[rr * 8 + c - 1] === P) || (c < 7 && b[rr * 8 + c + 1] === P))) return true;
+    for (i = 0; i < 8; i++) {
+      rr = r + KNIGHT[i][0]; cc = c + KNIGHT[i][1];
+      if (rr >= 0 && cc >= 0 && rr < 8 && cc < 8 && b[rr * 8 + cc] === N) return true;
+    }
+    for (i = 0; i < 8; i++) {
+      var d = ALL[i], reach = 1;
+      rr = r + d[0]; cc = c + d[1];
+      while (rr >= 0 && cc >= 0 && rr < 8 && cc < 8) {
+        x = b[rr * 8 + cc];
+        if (x !== '.') {
+          if (x === Q || x === (i < 4 ? R : B) || (reach === 1 && x === K)) return true;
+          break;
+        }
+        rr += d[0]; cc += d[1]; reach++;
+      }
+    }
+    return false;
+  }
+
+  /** Moves [from, to, promotion or ''] that obey movement but may leave the king attacked. */
+  function pseudo(p, capturesOnly) {
+    var b = p.b, t = p.t, out = [];
+    function add(from, to) { out.push([from, to, '']); }
+    function pawn(from, to) {
+      if (to < 8 || to > 55) { for (var i = 0; i < 4; i++) out.push([from, to, 'qrbn'[i]]); } else add(from, to);
+    }
+    for (var sq = 0; sq < 64; sq++) {
+      var x = b[sq];
+      if (x === '.' || seatOfPiece(x) !== t) continue;
+      var r = sq >> 3, c = sq & 7, kind = x.toLowerCase(), i, rr, cc, y;
+      if (kind === 'p') {
+        var dir = t ? 1 : -1, one = sq + 8 * dir;
+        if (b[one] === '.' && (!capturesOnly || one < 8 || one > 55)) {
+          pawn(sq, one);
+          if (!capturesOnly && r === (t ? 1 : 6) && b[one + 8 * dir] === '.') add(sq, one + 8 * dir);
+        }
+        for (i = -1; i < 2; i += 2) {
+          if (c + i < 0 || c + i > 7) continue;
+          y = b[one + i];
+          if ((y !== '.' && seatOfPiece(y) !== t) || (one + i === p.ep && y === '.')) pawn(sq, one + i);
+        }
+        continue;
+      }
+      var dirs = kind === 'n' ? KNIGHT : kind === 'b' ? SLANT : kind === 'r' ? STRAIGHT : ALL;
+      var far = kind === 'b' || kind === 'r' || kind === 'q';
+      for (i = 0; i < dirs.length; i++) {
+        rr = r + dirs[i][0]; cc = c + dirs[i][1];
+        while (rr >= 0 && cc >= 0 && rr < 8 && cc < 8) {
+          y = b[rr * 8 + cc];
+          if (y === '.') { if (!capturesOnly) add(sq, rr * 8 + cc); } else { if (seatOfPiece(y) !== t) add(sq, rr * 8 + cc); break; }
+          if (!far) break;
+          rr += dirs[i][0]; cc += dirs[i][1];
+        }
+      }
+      if (kind === 'k' && !capturesOnly && sq === (t ? 4 : 60) && p.castle) {
+        var foe = 1 - t;
+        if (p.castle.indexOf(t ? 'k' : 'K') >= 0 && b[sq + 1] === '.' && b[sq + 2] === '.' &&
+          !attacked(b, sq, foe) && !attacked(b, sq + 1, foe)) add(sq, sq + 2);
+        if (p.castle.indexOf(t ? 'q' : 'Q') >= 0 && b[sq - 1] === '.' && b[sq - 2] === '.' && b[sq - 3] === '.' &&
+          !attacked(b, sq, foe) && !attacked(b, sq - 1, foe)) add(sq, sq - 2);
+      }
+    }
+    return out;
+  }
+
+  /** The position after a move: {b, t, castle, ep, taken, takenAt}. The given one is untouched. */
+  function make(p, m) {
+    var b = p.b.slice(), from = m[0], to = m[1], x = b[from], kind = x.toLowerCase(), taken = b[to], takenAt = to, castle = p.castle, ep = -1;
+    b[from] = '.';
+    b[to] = m[2] ? (p.t ? m[2] : m[2].toUpperCase()) : x;
+    if (kind === 'p') {
+      if (to === p.ep && taken === '.' && (from & 7) !== (to & 7)) { takenAt = to + (p.t ? -8 : 8); taken = b[takenAt]; b[takenAt] = '.'; }
+      if (Math.abs(to - from) === 16) ep = (from + to) / 2;
+    }
+    if (kind === 'k') {
+      if (Math.abs(to - from) === 2) {
+        var rookFrom = to > from ? from + 3 : from - 4, rookTo = (from + to) / 2;
+        b[rookTo] = b[rookFrom]; b[rookFrom] = '.';
+      }
+      if (castle) castle = castle.replace(p.t ? /[kq]/g : /[KQ]/g, '');
+    }
+    if (castle) { if (CORNERS[from]) castle = castle.replace(CORNERS[from], ''); if (CORNERS[to]) castle = castle.replace(CORNERS[to], ''); }
+    return { b: b, t: 1 - p.t, castle: castle, ep: ep, taken: taken === '.' ? null : taken, takenAt: takenAt };
+  }
+
+  function legal(p) {
+    return pseudo(p).filter(function (m) { var n = make(p, m); return !attacked(n.b, kingAt(n.b, p.t), 1 - p.t); });
+  }
+  function inCheck(p) { return attacked(p.b, kingAt(p.b, p.t), 1 - p.t); }
+
+  function square(i) { return 'abcdefgh'[i & 7] + (8 - (i >> 3)); }
+
+  /** Standard notation for a legal move, for example Nbd7, exd6, O-O or e8=Q+. */
+  function san(p, m, all) {
+    var x = p.b[m[0]], kind = x.toUpperCase(), next = make(p, m), s;
+    if (kind === 'K' && Math.abs(m[1] - m[0]) === 2) s = m[1] > m[0] ? 'O-O' : 'O-O-O';
+    else {
+      var twins = all.filter(function (o) { return o[1] === m[1] && o[0] !== m[0] && p.b[o[0]] === x; }), who = '';
+      if (kind === 'P') who = next.taken ? 'abcdefgh'[m[0] & 7] : '';
+      else {
+        who = kind;
+        if (twins.length) {
+          var file = twins.some(function (o) { return (o[0] & 7) === (m[0] & 7); }), rank = twins.some(function (o) { return o[0] >> 3 === m[0] >> 3; });
+          who += !file ? square(m[0])[0] : !rank ? square(m[0])[1] : square(m[0]);
+        }
+      }
+      s = who + (next.taken ? 'x' : '') + square(m[1]) + (m[2] ? '=' + m[2].toUpperCase() : '');
+    }
+    if (inCheck(next)) s += legal(next).length ? '+' : '#';
+    return s;
+  }
+
+  /** Neither side can force mate: bare kings, one minor piece, or bishops all on one colour. */
+  function tooFew(b) {
+    var minors = [];
+    for (var i = 0; i < 64; i++) {
+      var k = b[i].toLowerCase();
+      if (k === 'p' || k === 'r' || k === 'q') return false;
+      if (k === 'n' || k === 'b') minors.push({ k: k, shade: ((i >> 3) + (i & 7)) % 2 });
+    }
+    return minors.length < 2 || minors.every(function (m) { return m.k === 'b' && m.shade === minors[0].shade; });
+  }
+
+  function posOf(s) { return { b: s.board.split(''), t: s.turn, castle: s.castle, ep: s.ep }; }
+
+  /** Same position for the repetition rule: placement, mover, castling and a real en passant. */
+  function key(p) {
+    var ep = p.ep >= 0 && legal(p).some(function (m) { return m[1] === p.ep && p.b[m[0]].toLowerCase() === 'p' && (m[0] & 7) !== (m[1] & 7); });
+    return p.b.join('').replace(/\.+/g, function (d) { return d.length; }) + p.t + p.castle + (ep ? p.ep : '');
+  }
+
+  function setup(players, white) {
+    var s = { players: white === 1 ? [players[1], players[0]] : players.slice(), board: START, turn: 0, castle: 'KQkq', ep: -1, quiet: 0,
+      status: 'active', winner: null, reason: null, drawOffer: null, seen: {}, san: [], last: null };
+    s.seen[key(posOf(s))] = 1;
+    return s;
+  }
+
+  function end(s, winnerSeat, reason) { s.status = 'finished'; s.winner = winnerSeat === null ? null : s.players[winnerSeat]; s.reason = reason; s.drawOffer = null; }
+
+  function move(s, player, from, to, promo) {
+    if (s.status !== 'active') return { ok: false, error: 'This game is over.' };
+    if (s.players[s.turn] !== player) return { ok: false, error: "It's not your turn." };
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0 || from > 63 || to > 63) return { ok: false, error: 'Choose a piece and a square on the board.' };
+    var p = posOf(s), all = legal(p);
+    if (seatOfPiece(p.b[from]) !== s.turn) return { ok: false, error: 'Choose one of your own pieces.' };
+    var fit = all.filter(function (m) { return m[0] === from && m[1] === to; });
+    if (!fit.length) {
+      var would = pseudo(p).some(function (m) { return m[0] === from && m[1] === to; });
+      return { ok: false, error: would ? (inCheck(p) ? 'You are in check: that move does not get you out of it.' : 'That would leave your king in check.') : 'That piece cannot move there.' };
+    }
+    var m = fit[0];
+    if (m[2]) {
+      m = fit.filter(function (x) { return x[2] === promo; })[0];
+      if (!m) return { ok: false, error: 'Choose what the pawn becomes.' };
+    }
+    var text = san(p, m, all), n = make(p, m), seat = s.turn, pawn = p.b[from].toLowerCase() === 'p';
+    s.board = n.b.join('');
+    s.turn = n.t; s.castle = n.castle; s.ep = n.ep;
+    s.san.push(text);
+    s.last = { player: player, from: from, to: to, piece: p.b[from], promo: m[2] || null, captured: n.taken, capturedAt: n.taken ? n.takenAt : null, san: text,
+      check: text.slice(-1) === '+' || text.slice(-1) === '#' };
+    if (s.drawOffer && s.drawOffer !== player) s.drawOffer = null;
+    var irreversible = pawn || n.taken || n.castle !== p.castle;
+    s.quiet = pawn || n.taken ? 0 : s.quiet + 1;
+    if (irreversible) s.seen = {};
+    if (!legal(n).length) { if (inCheck(n)) end(s, seat, 'checkmate'); else end(s, null, 'stalemate'); return { ok: true }; }
+    if (tooFew(n.b)) { end(s, null, 'not enough pieces left to mate'); return { ok: true }; }
+    var k = key(n);
+    s.seen[k] = (s.seen[k] || 0) + 1;
+    if (s.seen[k] >= 3) end(s, null, 'the same position three times');
+    else if (s.quiet >= 100) end(s, null, 'fifty moves without a capture or pawn move');
+    return { ok: true };
+  }
+
+  return { START: START, seatOfPiece: seatOfPiece, attacked: attacked, pseudo: pseudo, make: make, legal: legal, inCheck: inCheck, square: square, san: san,
+    tooFew: tooFew, posOf: posOf, key: key, setup: setup, move: move, end: end };
+})();
+
+GN.games.chess = (function () {
+  var C = GN.chess;
+
+  function drawAction(s, player, type) {
+    if (s.status !== 'active') return { ok: false, error: 'This game is over.' };
+    var seat = s.players.indexOf(player);
+    if (seat < 0) return { ok: false, error: 'You are not playing in this game.' };
+    var theirs = s.drawOffer && s.drawOffer !== player;
+    if (type === 'resign') { C.end(s, 1 - seat, 'resignation'); return { ok: true }; }
+    if (type === 'offer-draw') {
+      if (s.drawOffer) return { ok: false, error: theirs ? 'Your opponent has offered a draw: accept or decline it.' : 'You have already offered a draw.' };
+      s.drawOffer = player;
+      return { ok: true };
+    }
+    if (type === 'withdraw-draw') {
+      if (s.drawOffer !== player) return { ok: false, error: 'You have no draw offer to withdraw.' };
+      s.drawOffer = null;
+      return { ok: true };
+    }
+    if (!theirs) return { ok: false, error: 'There is no draw offer to answer.' };
+    if (type === 'accept-draw') C.end(s, null, 'draw agreed'); else s.drawOffer = null;
+    return { ok: true };
+  }
+
+  return {
+    id: 'chess', name: 'Chess', version: '1.0.0', rulesVersion: 1, minutes: 45,
+    description: 'The full game, with castling, en passant and promotion. Legal moves light up as you pick up a piece.',
+    players: { min: 2, max: 2 },
+    options: [
+      { id: 'white', label: 'Who plays White (moves first)', type: 'choice', default: 'alternate',
+        choices: [{ value: 'alternate', label: 'Take turns playing White' }, { value: 'seat', label: 'The first seat (usually the host)' },
+          { value: 'random', label: 'Decided at random' }] },
+    ],
+    anytime: ['resign', 'offer-draw', 'accept-draw', 'decline-draw', 'withdraw-draw'],
+
+    setup: function (ctx) { return C.setup(ctx.players, GN.util.firstSeat(ctx, ctx.options.white)); },
+    actors: function (s) { return s.status === 'active' ? [s.players[s.turn]] : []; },
+
+    apply: function (s, player, action) {
+      var r, events;
+      if (action.type === 'move') {
+        r = C.move(s, player, action.from, action.to, action.promo);
+        if (!r.ok) return r;
+        events = [{ type: 'move', public: s.last }];
+      } else if (this.anytime.indexOf(action.type) >= 0) {
+        r = drawAction(s, player, action.type);
+        if (!r.ok) return r;
+        events = [{ type: action.type, public: { player: player } }];
+      } else return { ok: false, error: 'Unknown move.' };
+      var out = { ok: true, state: s, events: events, response: {} };
+      if (s.status === 'finished') {
+        out.result = { status: 'finished', winners: s.winner ? [s.winner] : [], scores: null, adjustments: [], reason: s.reason };
+        events.push({ type: 'end', public: { winners: out.result.winners, reason: s.reason } });
+      }
+      return out;
+    },
+
+    view: function (s) {
+      var p = C.posOf(s), moves = [], seen = {};
+      if (s.status === 'active') C.legal(p).forEach(function (m) {
+        var k = m[0] * 64 + m[1];
+        if (!seen[k]) { seen[k] = true; moves.push(m[2] ? [m[0], m[1], 1] : [m[0], m[1]]); }      // third item: a promotion
+      });
+      return { players: s.players, board: s.board, turn: s.turn, current: s.status === 'active' ? s.players[s.turn] : null, legal: moves, ep: s.ep,
+        check: C.inCheck(p), last: s.last, san: s.san, drawOffer: s.drawOffer, status: s.status, winner: s.winner, reason: s.reason };
+    },
+
+    summary: function (s, players) {
+      var name = function (id) { return (players.filter(function (p) { return p.id === id; })[0] || {}).name || '?'; };
+      if (s.status === 'finished') return s.winner ? name(s.winner) + ' won (' + s.reason + ')' : 'Draw (' + s.reason + ')';
+      return 'Move ' + (Math.floor(s.san.length / 2) + 1) + ' · ' + name(s.players[s.turn]) + ' to move' + (C.inCheck(C.posOf(s)) ? ', in check' : '');
+    },
+  };
+})();
+
+
+// ---- src/games/chess/bot.js
+/**
+ * Chess opponent: piece values and good squares, a few moves deep, with captures always
+ * followed to their end so it does not stop half-way through an exchange. The search
+ * allows moves into check and treats taking a king as the refutation, which is much
+ * cheaper than proving every move legal.
+ */
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.bots = GN.bots || {};
+
+GN.bots.chess = (function () {
+  var VALUE = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+  var STOP = { stop: true };
+
+  /** How good square i (from White's side) is for a piece, by simple geometry. */
+  function placed(kind, r, c, ending) {
+    var mid = 3.5 - Math.max(Math.abs(3.5 - r), Math.abs(3.5 - c));       // 0 at the rim, 3 in the centre
+    switch (kind) {
+      case 'p': return r === 6 ? (c === 3 || c === 4 ? -18 : 4) : (6 - r) * (ending ? 14 : 5) + (c === 3 || c === 4 ? 16 : c === 2 || c === 5 ? 6 : 0);
+      case 'n': return mid * 14 - 22 - (r === 7 ? 8 : 0);
+      case 'b': return mid * 7 - (r === 7 ? 12 : 0);
+      case 'r': return (r === 1 ? 20 : 0) + (r === 7 && (c === 3 || c === 4) ? 8 : 0);
+      case 'q': return mid * 2 - (r < 5 && !ending ? 6 : 0);
+      default: return ending ? mid * 12 : (r === 7 ? (c === 6 || c === 2 ? 34 : c === 1 || c === 7 ? 22 : 0) : -30 * (7 - r));
+    }
+  }
+
+  /** Material and placement, from the side to move. */
+  function evaluate(p) {
+    var v = 0, heavy = 0, i, x;
+    for (i = 0; i < 64; i++) { x = p.b[i]; if (x !== '.' && 'qrnbQRNB'.indexOf(x) >= 0) heavy += VALUE[x.toLowerCase()]; }
+    for (i = 0; i < 64; i++) {
+      x = p.b[i];
+      if (x === '.') continue;
+      var k = x.toLowerCase(), white = x !== k, r = i >> 3;
+      var worth = (k === 'k' ? 0 : VALUE[k]) + placed(k, white ? r : 7 - r, i & 7, heavy < 2700);
+      v += white ? worth : -worth;
+    }
+    return p.t ? -v : v;
+  }
+
+  return {
+    choose: function (state, me, ctx) {
+      var C = GN.chess, rng = ctx.rng, p = C.posOf(state);
+      var l = { easy: { depth: 1, slack: 70, blunder: 0.12, quiet: 1 }, normal: { depth: 2, slack: 14, quiet: 4 }, hard: { depth: 5, slack: 0, quiet: 6 } }[GN.level(ctx.level)];
+      var nodes = 0, until = Date.now() + 1800, MAX = 60000;
+
+      function gain(q, m) {
+        var t = q.b[m[1]];
+        return (t === '.' ? 0 : 10 * VALUE[t.toLowerCase()] - VALUE[q.b[m[0]].toLowerCase()] / 10) + (m[2] ? VALUE[m[2]] : 0);
+      }
+      function sorted(q, list) {
+        return list.map(function (m) { return { m: m, g: gain(q, m) }; }).sort(function (a, b) { return b.g - a.g; }).map(function (x) { return x.m; });
+      }
+      function count() { if (++nodes > MAX || (nodes % 256 === 0 && Date.now() > until)) throw STOP; }
+
+      function settle(q, a, b, left) {
+        count();
+        var still = evaluate(q);
+        if (still >= b || !left) return still;
+        if (still > a) a = still;
+        var list = sorted(q, C.pseudo(q, true));
+        for (var i = 0; i < list.length; i++) {
+          if (q.b[list[i][1]].toLowerCase() === 'k') return VALUE.k;
+          var v = -settle(C.make(q, list[i]), -b, -a, left - 1);
+          if (v >= b) return v;
+          if (v > a) a = v;
+        }
+        return a;
+      }
+
+      function value(q, depth, a, b, ply) {
+        count();
+        if (depth <= 0) return settle(q, a, b, l.quiet);
+        var list = sorted(q, C.pseudo(q)), top = -Infinity;
+        for (var i = 0; i < list.length; i++) {
+          if (q.b[list[i][1]].toLowerCase() === 'k') return VALUE.k;
+          var v = -value(C.make(q, list[i]), depth - 1, -b, -a, ply + 1);
+          if (v > top) top = v;
+          if (v > a) a = v;
+          if (a >= b) break;
+        }
+        if (top <= -VALUE.k) return C.inCheck(q) ? -VALUE.k + 100 + ply : 0;       // mated, or stalemate
+        return top;
+      }
+
+      var ranked = GN.util.shuffle(C.legal(p), rng).map(function (m) { return { m: m, v: 0 }; });
+      var act = function (m) { return m[2] ? { type: 'move', from: m[0], to: m[1], promo: m[2] } : { type: 'move', from: m[0], to: m[1] }; };
+      if (ranked.length === 1) return act(ranked[0].m);
+      if (l.blunder && rng() < l.blunder) return act(ranked[0].m);
+      for (var d = 0; d < l.depth; d++) {
+        var pass = [], top = -Infinity;
+        try {
+          for (var i = 0; i < ranked.length; i++) {
+            var next = C.make(p, ranked[i].m), v = -value(next, d, -Infinity, l.slack ? Infinity : -top, 1);
+            if (state.seen[C.key(next)] >= 2) v = 0;                                  // this would complete a repetition
+            pass.push({ m: ranked[i].m, v: v });
+            if (v > top) top = v;
+          }
+        } catch (e) { if (e !== STOP) throw e; break; }
+        ranked = pass.sort(function (x, y) { return y.v - x.v; });
+        if (ranked[0].v > VALUE.k / 2) break;
+      }
+      var near = ranked.filter(function (x) { return x.v >= ranked[0].v - l.slack; });
+      return act(near[l.slack ? Math.floor(rng() * near.length) : 0].m);
     },
   };
 })();
@@ -2242,6 +2844,298 @@ GN.games.dots = (function () {
     },
   };
 })();
+
+
+// ---- src/games/dots/bot.js
+/**
+ * Dots and Boxes opponent.
+ *   easy    closes a box when it sees one, otherwise draws anywhere
+ *   normal  also avoids drawing the third side of a box while it can
+ *   hard    gives away the shortest chain when it must give one, and plays the last
+ *           lines out exactly
+ */
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.bots = GN.bots || {};
+
+GN.bots.dots = (function () {
+  /** The grid as numbers: edges 0..n-1 and, per box, its four edges. */
+  function graph(s) {
+    var R = s.rows, C = s.cols, edges = [], boxes = [], at = {}, drawn = [];
+    for (var r = 0; r <= R; r++) for (var c = 0; c < C; c++) { at['h' + r + ',' + c] = edges.length; edges.push({ o: 'h', r: r, c: c }); drawn.push(!!s.h[r][c]); }
+    for (r = 0; r < R; r++) for (c = 0; c <= C; c++) { at['v' + r + ',' + c] = edges.length; edges.push({ o: 'v', r: r, c: c }); drawn.push(!!s.v[r][c]); }
+    var touching = edges.map(function () { return []; });
+    for (r = 0; r < R; r++) for (c = 0; c < C; c++) {
+      var b = [at['h' + r + ',' + c], at['h' + (r + 1) + ',' + c], at['v' + r + ',' + c], at['v' + r + ',' + (c + 1)]];
+      b.forEach(function (e) { touching[e].push(boxes.length); });
+      boxes.push(b);
+    }
+    return { edges: edges, boxes: boxes, touching: touching, drawn: drawn };
+  }
+
+  function choose(state, me, ctx) {
+    var g = graph(state), level = GN.level(ctx.level), rng = ctx.rng;
+    var sides = function (drawn, b) { return g.boxes[b].filter(function (e) { return drawn[e]; }).length; };
+    var closes = function (drawn, e) { return g.touching[e].filter(function (b) { return sides(drawn, b) === 3; }).length; };
+    var gives = function (drawn, e) { return g.touching[e].some(function (b) { return sides(drawn, b) === 2; }); };
+    /** Boxes the other side could sweep up right after this line. */
+    var handout = function (drawn, e) {
+      var d = drawn.slice(), n = 0, again = true;
+      d[e] = true;
+      while (again) {
+        again = false;
+        for (var b = 0; b < g.boxes.length; b++) if (sides(d, b) === 3) {
+          var gap = g.boxes[b].filter(function (x) { return !d[x]; })[0];
+          n += closes(d, gap); d[gap] = true; again = true;
+        }
+      }
+      return n;
+    };
+    var pick = function (list) { return list[Math.floor(rng() * list.length)]; };
+    var open = [];
+    g.drawn.forEach(function (x, i) { if (!x) open.push(i); });
+
+    if (level === 'hard' && open.length <= 12) {
+      var exact = GN.search.best({
+        state: { d: g.drawn, mine: true, lead: 0, left: open.length },
+        moves: function (s) {
+          var out = [];
+          s.d.forEach(function (x, i) { if (!x) out.push(i); });
+          return out.sort(function (a, b) { return closes(s.d, b) - closes(s.d, a); });
+        },
+        play: function (s, e) {
+          var got = closes(s.d, e), d = s.d.slice();
+          d[e] = true;
+          return { d: d, mine: got ? s.mine : !s.mine, lead: s.lead + (s.mine ? got : -got), left: s.left - 1 };
+        },
+        mine: function (s) { return s.mine; },
+        over: function (s) { return !s.left; },
+        score: function (s) { return s.lead * 100; },
+      }, { depth: 12, nodes: 40000, rng: rng });
+      return g.edges[exact];
+    }
+    var scoring = open.filter(function (e) { return closes(g.drawn, e); });
+    if (scoring.length && !(level === 'easy' && rng() < 0.2)) return g.edges[pick(scoring)];
+    if (level === 'easy') return g.edges[pick(open)];
+    var safe = open.filter(function (e) { return !gives(g.drawn, e); });
+    if (safe.length) return g.edges[pick(safe)];
+    if (level === 'normal') return g.edges[pick(open)];
+    var least = open.map(function (e) { return { e: e, n: handout(g.drawn, e) }; }).sort(function (a, b) { return a.n - b.n; });
+    return g.edges[least[0].e];
+  }
+
+  return { choose: function (state, me, ctx) { return { type: 'line', edge: choose(state, me, ctx) }; } };
+})();
+
+
+// ---- src/games/eights/rules.js
+/**
+ * Crazy Eights for 2 to 4 players, one 52-card deck.
+ *
+ *  - Seven cards each for two players, five each for three or four. One card is turned up
+ *    to start the pile (an eight goes back in the deck).
+ *  - Play a card matching the top card's suit or rank. Eights go on anything, and whoever
+ *    plays one names the suit to follow.
+ *  - Instead of playing you may draw one card. If anything in your hand then fits you may
+ *    play it or pass; if nothing fits the turn moves on by itself.
+ *  - First to empty their hand wins, and scores the cards left in the others' hands:
+ *    eights 50, face cards 10, aces 1, the rest their number.
+ *  - Option "action cards" (on by default): a two makes the next player draw two and lose
+ *    their turn, a queen skips them, an ace reverses direction (with two players it skips).
+ *  - When the deck runs out the pile is reshuffled under its top card. If there is nothing
+ *    left to draw and everyone passes in a row, the lowest hand wins.
+ *
+ * Cards are two characters, rank then suit: 'AS', '9H', 'TD'. Hands and the deck order
+ * are hidden; a view holds the viewer's own hand and everyone's card counts.
+ */
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.games = GN.games || {};
+
+GN.eights = (function () {
+  var RANKS = 'A23456789TJQK', SUITS = 'SHCD';
+
+  function deck() {
+    var d = [];
+    SUITS.split('').forEach(function (s) { RANKS.split('').forEach(function (r) { d.push(r + s); }); });
+    return d;
+  }
+  function points(card) { var r = card[0]; return r === '8' ? 50 : r === 'A' ? 1 : 'TJQK'.indexOf(r) >= 0 ? 10 : Number(r); }
+  function total(hand) { return hand.reduce(function (a, c) { return a + points(c); }, 0); }
+  function top(s) { return s.pile[s.pile.length - 1]; }
+  function fits(s, card) { return card[0] === '8' || card[1] === s.suit || card[0] === top(s)[0]; }
+
+  function setup(players, rng, first, actions) {
+    var d = GN.util.shuffle(deck(), rng), n = players.length === 2 ? 7 : 5;
+    var s = { players: players.slice(), hands: {}, stock: d, pile: [], suit: '', turn: first || 0, dir: 1, drew: false, idle: 0,
+      actions: actions !== false, status: 'active', winners: [], blocked: false, last: null, plies: 0 };
+    players.forEach(function (p) { s.hands[p] = d.splice(0, n); });
+    var up = 0;
+    while (d[up][0] === '8') up++;
+    s.pile = d.splice(up, 1);
+    s.suit = s.pile[0][1];
+    return s;
+  }
+
+  function step(s, by) { var n = s.players.length; s.turn = (((s.turn + s.dir * by) % n) + n) % n; s.drew = false; }
+
+  /** Take up to n cards from the deck, turning the pile over when it runs out. */
+  function take(s, player, n, rng) {
+    var got = [];
+    for (var i = 0; i < n; i++) {
+      if (!s.stock.length && s.pile.length > 1) s.stock = GN.util.shuffle(s.pile.splice(0, s.pile.length - 1), rng);
+      if (!s.stock.length) break;
+      got.push(s.stock.pop());
+    }
+    s.hands[player] = s.hands[player].concat(got);
+    return got;
+  }
+
+  function finish(s, winners, blocked) { s.status = 'finished'; s.winners = winners; s.blocked = !!blocked; }
+
+  function turnError(s, player) {
+    if (s.status !== 'active') return { ok: false, error: 'This game is over.' };
+    return s.players[s.turn] !== player ? { ok: false, error: "It's not your turn." } : null;
+  }
+
+  function play(s, player, card, suit, rng) {
+    var bad = turnError(s, player);
+    if (bad) return bad;
+    var hand = s.hands[player], at = hand.indexOf(card);
+    if (typeof card !== 'string' || at < 0) return { ok: false, error: 'Choose a card from your hand.' };
+    if (!fits(s, card)) return { ok: false, error: 'That card matches neither the suit nor the rank.' };
+    var wild = card[0] === '8';
+    if (wild && (typeof suit !== 'string' || suit.length !== 1 || SUITS.indexOf(suit) < 0)) return { ok: false, error: 'Name a suit for the eight.' };
+    hand.splice(at, 1);
+    s.pile.push(card);
+    s.suit = wild ? suit : card[1];
+    s.idle = 0;
+    s.plies++;
+    var n = s.players.length, last = { type: 'play', player: player, card: card, suit: s.suit, effect: null, target: null, drawn: 0, left: hand.length };
+    s.last = last;
+    if (!hand.length) { finish(s, [player]); return { ok: true }; }
+    var rank = s.actions ? card[0] : '';
+    if (rank === 'A' && n > 2) { s.dir = -s.dir; last.effect = 'reverse'; step(s, 1); }
+    else if (rank === '2' || rank === 'Q' || rank === 'A') {
+      var next = s.players[(((s.turn + s.dir) % n) + n) % n];
+      last.effect = rank === '2' ? 'draw2' : 'skip';
+      last.target = next;
+      if (rank === '2') last.drawn = take(s, next, 2, rng).length;
+      step(s, 2);
+    } else step(s, 1);
+    return { ok: true };
+  }
+
+  function draw(s, player, rng) {
+    var bad = turnError(s, player);
+    if (bad) return bad;
+    if (s.drew) return { ok: false, error: 'You have already drawn: play a card or pass.' };
+    var got = take(s, player, 1, rng);
+    s.plies++;
+    s.last = { type: 'draw', player: player, drawn: got.length, passed: false, left: s.hands[player].length };
+    if (got.length) s.idle = 0;
+    s.drew = true;
+    if (!s.hands[player].some(function (c) { return fits(s, c); })) { s.last.passed = true; pass(s, player, true); }
+    return { ok: true, card: got[0] || null };
+  }
+
+  function pass(s, player, quiet) {
+    var bad = turnError(s, player);
+    if (bad) return bad;
+    if (!s.drew) return { ok: false, error: 'Draw a card before passing.' };
+    if (!quiet) { s.plies++; s.last = { type: 'pass', player: player, left: s.hands[player].length }; }
+    if (!s.stock.length && s.pile.length < 2) s.idle++;
+    if (s.idle >= s.players.length) {
+      var low = Math.min.apply(null, s.players.map(function (p) { return total(s.hands[p]); }));
+      finish(s, s.players.filter(function (p) { return total(s.hands[p]) === low; }), true);
+    } else step(s, 1);
+    return { ok: true };
+  }
+
+  return { deck: deck, points: points, total: total, top: top, fits: fits, setup: setup, play: play, draw: draw, pass: pass, SUITS: SUITS };
+})();
+
+GN.games.eights = (function () {
+  var E = GN.eights;
+  return {
+    id: 'eights', name: 'Crazy Eights', version: '1.0.0', rulesVersion: 1, minutes: 10,
+    description: 'Match the suit or the rank and be first to empty your hand. Eights are wild; twos, queens and aces cause trouble.',
+    players: { min: 2, max: 4 },
+    options: [
+      { id: 'actions', label: 'Action cards', type: 'boolean', default: true, help: 'Two: draw two and miss a turn. Queen: skip. Ace: reverse.' },
+      { id: 'first', label: 'Who goes first', type: 'choice', default: 'alternate',
+        choices: [{ value: 'alternate', label: 'Take turns going first' }, { value: 'random', label: 'Decided at random' }] },
+    ],
+    anytime: [],
+
+    setup: function (ctx) { return E.setup(ctx.players, ctx.rng, GN.util.firstSeat(ctx, ctx.options.first), ctx.options.actions); },
+    actors: function (s) { return s.status === 'active' ? [s.players[s.turn]] : []; },
+
+    apply: function (s, player, action, ctx) {
+      var r;
+      if (action.type === 'play') r = E.play(s, player, action.card, action.suit, ctx.rng);
+      else if (action.type === 'draw') r = E.draw(s, player, ctx.rng);
+      else if (action.type === 'pass') r = E.pass(s, player);
+      else return { ok: false, error: 'Unknown move.' };
+      if (!r.ok) return r;
+      var events = [{ type: action.type, public: s.last }];
+      var out = { ok: true, state: s, events: events, response: { card: r.card || null, passed: !!s.last.passed } };   // the card goes to its owner only
+      if (s.status === 'finished') {
+        var scores = {}, all = s.players.reduce(function (a, p) { return a + E.total(s.hands[p]); }, 0);
+        s.players.forEach(function (p) { scores[p] = s.winners.indexOf(p) >= 0 ? all - s.winners.length * E.total(s.hands[p]) : 0; });
+        out.result = { status: 'finished', winners: s.winners.slice(), scores: scores, adjustments: [],
+          reason: s.blocked ? 'nobody could play; lowest hand' : 'first to empty their hand' };
+        events.push({ type: 'end', public: { winners: out.result.winners, scores: scores, reason: out.result.reason } });
+      }
+      return out;
+    },
+
+    view: function (s, viewer) {
+      var counts = {}, own = viewer && s.hands[viewer];
+      s.players.forEach(function (p) { counts[p] = s.hands[p].length; });
+      return { players: s.players, counts: counts, top: E.top(s), under: s.pile.slice(-4, -1), suit: s.suit, stock: s.stock.length, pile: s.pile.length,
+        turn: s.turn, dir: s.dir, drew: s.drew, actions: s.actions, current: s.status === 'active' ? s.players[s.turn] : null,
+        hand: own ? { cards: own, playable: s.status === 'active' && s.players[s.turn] === viewer ? own.filter(function (c) { return E.fits(s, c); }) : [] } : null,
+        hands: s.status === 'finished' ? s.hands : null, last: s.last, status: s.status, winners: s.winners, moveCount: s.plies };
+    },
+
+    summary: function (s, players) {
+      return players.map(function (p) { return p.name + ' ' + s.hands[p.id].length; }).join(' · ') + (s.status === 'active' ? ' cards' : ' cards left');
+    },
+  };
+})();
+
+
+// ---- src/games/eights/bot.js
+/**
+ * Crazy Eights opponent. It reads its own hand and everyone's card counts, never another
+ * hand or the deck.
+ */
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.bots = GN.bots || {};
+
+GN.bots.eights = {
+  choose: function (state, me, ctx) {
+    var E = GN.eights, v = GN.games.eights.view(state, me), level = GN.level(ctx.level), hand = v.hand.cards;
+    var able = v.hand.playable;
+    var held = function (suit, without) { return hand.filter(function (c) { return c[1] === suit && c[0] !== '8' && c !== without; }).length; };
+    var suitFor = function (card) {
+      return E.SUITS.split('').sort(function (a, b) { return held(b, card) - held(a, card); })[0];
+    };
+    var play = function (card) { return card[0] === '8' ? { type: 'play', card: card, suit: suitFor(card) } : { type: 'play', card: card }; };
+    if (!able.length) return { type: v.drew ? 'pass' : 'draw' };
+    if (level === 'easy') return play(able[Math.floor(ctx.rng() * able.length)]);
+    var n = v.players.length, next = v.players[(((v.turn + v.dir) % n) + n) % n], danger = v.counts[next] <= 2;
+    var worth = function (c) {
+      if (c[0] === '8') return hand.length <= 2 ? 40 : -20;                         // keep wild cards for a tight spot
+      var x = held(c[1], c) * 3;                                                      // stay in a suit we can follow
+      if (level === 'hard') {
+        x += E.points(c) * 0.4;                                                       // shed what would cost most
+        if (v.actions && '2QA'.indexOf(c[0]) >= 0) x += danger ? 30 : -3;           // save trouble for whoever is about to win
+      }
+      return x;
+    };
+    return play(able.slice().sort(function (a, b) { return worth(b) - worth(a); })[0]);
+  },
+};
 
 
 // ---- src/games/fivefold/rules.js
@@ -2445,6 +3339,76 @@ GN.games.fivefold = (function () {
 })();
 
 
+// ---- src/games/fivefold/bot.js
+/**
+ * Fivefold opponent. For every way of holding the dice it works out the average worth
+ * of the best box after one more roll, against what that box usually earns.
+ */
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.bots = GN.bots || {};
+
+GN.bots.fivefold = (function () {
+  // roughly what a box earns in a well-played game: the price of using it up now
+  var USUAL = { ones: 2.1, twos: 5.3, threes: 8.6, fours: 12.2, fives: 15.7, sixes: 19.2, threeKind: 21.7, fourKind: 13.1,
+    fullHouse: 22.6, smallStraight: 29.5, largeStraight: 32.7, fiveKind: 16.9, chance: 22 };
+  var ROLLS = [];
+
+  /** Every distinct result of rolling n dice, with how often it comes up. */
+  function results(n) {
+    if (ROLLS[n]) return ROLLS[n];
+    var out = [];
+    (function build(face, left, dice, ways) {
+      if (face === 7) { if (!left) out.push({ dice: dice, p: ways / Math.pow(6, n) }); return; }
+      for (var k = 0, w = ways; k <= left; k++) {
+        build(face + 1, left - k, dice.concat(Array(k).fill(face)), w);
+        w = w * (left - k) / (k + 1);
+      }
+    })(1, n, [], 1);
+    return (ROLLS[n] = out);
+  }
+
+  /** The best open box for these dice, and how much better than usual it is. */
+  function bestBox(card, dice, plain) {
+    var F = GN.fivefold, top = null;
+    F.CATEGORIES.forEach(function (c) {
+      if (card[c] !== null) return;
+      var pts = F.score(c, dice), i = F.UPPER.indexOf(c), v = pts - (plain ? 0 : USUAL[c]);
+      if (!plain && i >= 0) v += (pts - 3 * (i + 1)) * 0.45;       // on or off the pace for the upper bonus
+      if (!top || v > top.v) top = { cat: c, v: v, pts: pts };
+    });
+    return top;
+  }
+
+  return {
+    choose: function (state, me, ctx) {
+      var level = GN.level(ctx.level), card = state.cards[me], dice = state.dice, plain = level === 'easy';
+      if (!dice) return { type: 'roll' };
+      var now = bestBox(card, dice, plain), take = { type: 'score', category: now.cat, zero: now.pts === 0 };
+      if (!state.rollsLeft) return take;
+      var best = { v: now.v, hold: null };
+      if (plain) {
+        // easy: keep the commonest face and throw the rest, unless the dice already pay well
+        if (now.pts >= 25) return take;
+        var n = {}, face = dice[0];
+        dice.forEach(function (d) { n[d] = (n[d] || 0) + 1; if (n[d] >= n[face]) face = d; });
+        var hold = dice.map(function (d) { return d === face; });
+        return hold.every(Boolean) ? take : { type: 'roll', hold: hold };
+      }
+      var seen = {};
+      for (var mask = 0; mask < 31; mask++) {
+        var kept = dice.filter(function (d, i) { return mask & (1 << i); }), key = kept.slice().sort().join('');
+        if (seen[key]) continue;
+        seen[key] = true;
+        var avg = results(5 - kept.length).reduce(function (sum, r) { return sum + r.p * bestBox(card, kept.concat(r.dice)).v; }, 0);
+        if (state.rollsLeft === 2 && level === 'hard') avg += 0.6 * (5 - kept.length);       // a second roll still to come
+        if (avg > best.v) best = { v: avg, hold: dice.map(function (d, i) { return !!(mask & (1 << i)); }) };
+      }
+      return best.hold ? { type: 'roll', hold: best.hold } : take;
+    },
+  };
+})();
+
+
 // ---- src/games/fourinarow/rules.js
 /**
  * Four in a Row: two players drop discs into a 7-column, 6-row upright grid. A disc
@@ -2521,18 +3485,17 @@ GN.fourinarow = (function () {
 GN.games.fourinarow = (function () {
   var F = GN.fourinarow;
   return {
-    id: 'fourinarow', name: 'Four in a Row', version: '1.0.0', rulesVersion: 1, minutes: 10,
+    id: 'fourinarow', name: 'Four in a Row', version: '1.1.0', rulesVersion: 1, minutes: 10,
     description: 'Drop discs into the upright grid. Line up four of yours across, down or diagonally before your opponent does.',
     players: { min: 2, max: 2 },
     options: [
-      { id: 'first', label: 'Who goes first', type: 'choice', default: 'seat',
-        choices: [{ value: 'seat', label: 'The first seat (usually the host)' }, { value: 'random', label: 'Decided at random' }] },
+      { id: 'first', label: 'Who goes first', type: 'choice', default: 'alternate',
+        choices: [{ value: 'alternate', label: 'Take turns going first' }, { value: 'seat', label: 'The first seat (usually the host)' }, { value: 'random', label: 'Decided at random' }] },
     ],
     anytime: [],
 
     setup: function (ctx) {
-      var first = ctx.options.first === 'random' ? Math.floor(ctx.rng() * 2) : 0;
-      return F.setup(ctx.players, first);
+      return F.setup(ctx.players, GN.util.firstSeat(ctx, ctx.options.first));
     },
 
     actors: function (s) { return s.status === 'active' ? [s.players[s.turn]] : []; },
@@ -2565,62 +3528,807 @@ GN.games.fourinarow = (function () {
 })();
 
 
+// ---- src/games/fourinarow/bot.js
+/** Four in a Row opponent: looks ahead, counting the open lines of four on the grid. */
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.bots = GN.bots || {};
+
+GN.bots.fourinarow = (function () {
+  var ROWS = 6, COLS = 7, ORDER = [3, 2, 4, 1, 5, 0, 6], WINDOWS = [];
+  for (var r = 0; r < ROWS; r++) for (var c = 0; c < COLS; c++) {
+    [[0, 1], [1, 0], [1, 1], [1, -1]].forEach(function (d) {
+      var er = r + 3 * d[0], ec = c + 3 * d[1];
+      if (er >= ROWS || ec >= COLS || ec < 0) return;
+      WINDOWS.push([0, 1, 2, 3].map(function (k) { return (r + k * d[0]) * COLS + c + k * d[1]; }));
+    });
+  }
+  var WEIGHT = [0, 1, 6, 30, 100000];
+
+  function score(s) {
+    var v = 0;
+    for (var i = 0; i < WINDOWS.length; i++) {
+      var w = WINDOWS[i], a = 0, b = 0;
+      for (var k = 0; k < 4; k++) { var x = s.g[w[k]]; if (x === 1) a++; else if (x === 2) b++; }
+      if (a && !b) { if (a === 4) return 100000; v += WEIGHT[a]; } else if (b && !a) { if (b === 4) return -100000; v -= WEIGHT[b]; }
+    }
+    for (var row = 0; row < ROWS; row++) { var m = s.g[row * COLS + 3]; if (m) v += m === 1 ? 3 : -3; }
+    return v;
+  }
+
+  return {
+    choose: function (state, me, ctx) {
+      var g = [];
+      state.rows.forEach(function (row) { row.forEach(function (x) { g.push(!x ? 0 : x === me ? 1 : 2); }); });
+      var land = function (s, col) { for (var r = ROWS - 1; r >= 0; r--) if (!s.g[r * COLS + col]) return r * COLS + col; return -1; };
+      var spec = {
+        state: { g: g, t: 1, left: g.filter(function (x) { return !x; }).length, won: false },
+        moves: function (s) { return ORDER.filter(function (col) { return !s.g[col]; }); },
+        play: function (s, col) {
+          var n = { g: s.g.slice(), t: 3 - s.t, left: s.left - 1, won: false }, at = land(s, col);
+          n.g[at] = s.t;
+          n.won = WINDOWS.some(function (w) { return w.indexOf(at) >= 0 && w.every(function (i) { return n.g[i] === s.t; }); });
+          return n;
+        },
+        mine: function (s) { return s.t === 1; },
+        over: function (s) { return s.won || !s.left; },
+        score: function (s) { return s.won ? (s.t === 1 ? -100000 : 100000) : s.left ? score(s) : 0; },
+      };
+      var l = { easy: { depth: 1, slack: 12, blunder: 0.12 }, normal: { depth: 3, slack: 2 }, hard: { depth: 9, nodes: 40000 } }[GN.level(ctx.level)];
+      l.rng = ctx.rng;
+      return { type: 'drop', col: GN.search.best(spec, l) };
+    },
+  };
+})();
+
+
+// ---- src/games/mancala/rules.js
+/**
+ * Mancala (the Kalah game) for two players. Each player owns the six pits on their side
+ * and the store to their right.
+ *
+ *  - On your turn pick up every stone from one of your pits and sow them one at a time
+ *    anticlockwise: into your pits, your store, then the other side's pits. The other
+ *    player's store is skipped.
+ *  - Last stone in your own store: take another turn.
+ *  - Last stone in an empty pit on your side, with stones opposite: that stone and all
+ *    the opposite ones go to your store.
+ *  - When one side has no stones left the game ends; the other side's stones go to their
+ *    owner's store. Most stones wins.
+ *
+ * pits holds 14 counts: 0-5 seat 0's pits, 6 its store, 7-12 seat 1's pits, 13 its store.
+ */
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.games = GN.games || {};
+
+GN.mancala = (function () {
+  function side(seat) { return seat * 7; }
+  function store(seat) { return seat * 7 + 6; }
+  function sum(p, seat) { var t = 0; for (var i = 0; i < 6; i++) t += p[side(seat) + i]; return t; }
+
+  /** Sow one pit (0-5) on a copy. Returns {pits, path, capture, again, swept, over}. */
+  function sow(pits, seat, pit) {
+    var p = pits.slice(), at = side(seat) + pit, hand = p[at], path = [], capture = null, swept = [];
+    p[at] = 0;
+    while (hand > 0) {
+      at = (at + 1) % 14;
+      if (at === store(1 - seat)) continue;
+      p[at]++; hand--; path.push(at);
+    }
+    var again = at === store(seat);
+    if (!again && at >= side(seat) && at < side(seat) + 6 && p[at] === 1 && p[12 - at] > 0) {
+      capture = { from: at, opposite: 12 - at, stones: p[12 - at] + 1 };
+      p[store(seat)] += capture.stones;
+      p[at] = 0; p[12 - at] = 0;
+    }
+    var over = !sum(p, 0) || !sum(p, 1);
+    if (over) [0, 1].forEach(function (o) {
+      for (var i = side(o); i < side(o) + 6; i++) if (p[i]) { swept.push([i, p[i]]); p[store(o)] += p[i]; p[i] = 0; }
+    });
+    return { pits: p, path: path, capture: capture, again: again && !over, swept: swept, over: over };
+  }
+
+  function setup(players, first, stones) {
+    var p = [];
+    for (var i = 0; i < 14; i++) p.push(i === 6 || i === 13 ? 0 : stones);
+    return { players: players.slice(), pits: p, turn: first || 0, status: 'active', winner: null, last: null, plies: 0 };
+  }
+
+  function play(s, player, pit) {
+    if (s.status !== 'active') return { ok: false, error: 'This game is over.' };
+    if (s.players[s.turn] !== player) return { ok: false, error: "It's not your turn." };
+    if (!Number.isInteger(pit) || pit < 0 || pit > 5) return { ok: false, error: 'Choose one of your six pits.' };
+    if (!s.pits[side(s.turn) + pit]) return { ok: false, error: 'That pit is empty.' };
+    var r = sow(s.pits, s.turn, pit);
+    s.last = { player: player, seat: s.turn, pit: pit, stones: s.pits[side(s.turn) + pit], path: r.path, capture: r.capture, again: r.again, swept: r.swept };
+    s.pits = r.pits;
+    s.plies++;
+    if (r.over) {
+      s.status = 'finished';
+      s.winner = r.pits[6] === r.pits[13] ? null : s.players[r.pits[6] > r.pits[13] ? 0 : 1];
+    } else if (!r.again) s.turn = 1 - s.turn;
+    return { ok: true };
+  }
+
+  return { side: side, store: store, sum: sum, sow: sow, setup: setup, play: play };
+})();
+
+GN.games.mancala = (function () {
+  var M = GN.mancala;
+  return {
+    id: 'mancala', name: 'Mancala', version: '1.0.0', rulesVersion: 1, minutes: 10,
+    description: 'Scoop up a pit of stones and sow them around the board. Finish in your store to go again, or in an empty pit to capture.',
+    players: { min: 2, max: 2 },
+    options: [
+      { id: 'stones', label: 'Stones in each pit', type: 'choice', default: 4,
+        choices: [{ value: 3, label: '3: a quicker game' }, { value: 4, label: '4: the usual game' }, { value: 5, label: '5: longer, bigger sweeps' }] },
+      { id: 'first', label: 'Who goes first', type: 'choice', default: 'alternate',
+        choices: [{ value: 'alternate', label: 'Take turns going first' }, { value: 'seat', label: 'The first seat (usually the host)' },
+          { value: 'random', label: 'Decided at random' }] },
+    ],
+    anytime: [],
+
+    setup: function (ctx) { return M.setup(ctx.players, GN.util.firstSeat(ctx, ctx.options.first), ctx.options.stones || 4); },
+    actors: function (s) { return s.status === 'active' ? [s.players[s.turn]] : []; },
+
+    apply: function (s, player, action) {
+      if (action.type !== 'sow') return { ok: false, error: 'Unknown move.' };
+      var r = M.play(s, player, action.pit);
+      if (!r.ok) return r;
+      var events = [{ type: 'sow', public: s.last }];
+      var out = { ok: true, state: s, events: events, response: { again: s.last.again } };
+      if (s.status === 'finished') {
+        var scores = {};
+        s.players.forEach(function (p, i) { scores[p] = s.pits[M.store(i)]; });
+        out.result = { status: 'finished', winners: s.winner ? [s.winner] : [], scores: scores, adjustments: [],
+          reason: s.winner ? 'most stones' : 'equal stones' };
+        events.push({ type: 'end', public: { winners: out.result.winners, scores: scores, reason: out.result.reason } });
+      }
+      return out;
+    },
+
+    view: function (s) {
+      return { players: s.players, pits: s.pits, turn: s.turn, current: s.status === 'active' ? s.players[s.turn] : null,
+        last: s.last, status: s.status, winner: s.winner, moveCount: s.plies };
+    },
+
+    summary: function (s, players) {
+      var name = function (id) { return (players.filter(function (p) { return p.id === id; })[0] || {}).name || '?'; };
+      return name(s.players[0]) + ' ' + s.pits[6] + ' · ' + name(s.players[1]) + ' ' + s.pits[13] +
+        (s.status === 'active' ? ' · ' + name(s.players[s.turn]) + ' to sow' : '');
+    },
+  };
+})();
+
+
+// ---- src/games/mancala/bot.js
+/** Mancala opponent: looks ahead on the store lead, following extra turns through. */
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.bots = GN.bots || {};
+
+GN.bots.mancala = {
+  choose: function (state, me, ctx) {
+    var M = GN.mancala, seat = state.players.indexOf(me);
+    var spec = {
+      state: { p: state.pits, t: seat, over: false },
+      moves: function (s) {
+        var out = [];
+        for (var i = 5; i >= 0; i--) if (s.p[M.side(s.t) + i]) out.push(i);
+        return out.sort(function (a, b) { return (s.p[M.side(s.t) + b] === 6 - b) - (s.p[M.side(s.t) + a] === 6 - a); });
+      },
+      play: function (s, pit) { var r = M.sow(s.p, s.t, pit); return { p: r.pits, t: r.again ? s.t : 1 - s.t, over: r.over }; },
+      mine: function (s) { return s.t === seat; },
+      over: function (s) { return s.over; },
+      score: function (s) {
+        var lead = s.p[M.store(seat)] - s.p[M.store(1 - seat)];
+        if (s.over) return lead ? (lead > 0 ? 100000 : -100000) + lead : 0;
+        return lead * 10 + (M.sum(s.p, seat) - M.sum(s.p, 1 - seat));
+      },
+    };
+    var l = { easy: { depth: 1, slack: 15, blunder: 0.2 }, normal: { depth: 3, slack: 2 }, hard: { depth: 10, nodes: 40000 } }[GN.level(ctx.level)];
+    l.rng = ctx.rng;
+    return { type: 'sow', pit: GN.search.best(spec, l) };
+  },
+};
+
+
+// ---- src/games/reversi/rules.js
+/**
+ * Reversi for two players. Discs are dark on one side and light on the other.
+ *
+ *  - Dark moves first. A disc must trap at least one straight run of opposing discs
+ *    (across, down or diagonally) between itself and another disc of yours; every
+ *    trapped run turns over.
+ *  - A player with no such move is skipped automatically. When neither can move the game
+ *    ends and the most discs wins; equal counts draw.
+ *
+ * board is a string of size x size characters: '.', '0' (dark) or '1' (light).
+ * players[0] is Dark.
+ */
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.games = GN.games || {};
+
+GN.reversi = (function () {
+  var DIRS = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+
+  function start(n) {
+    var a = [], h = n / 2;
+    for (var i = 0; i < n * n; i++) a.push('.');
+    a[(h - 1) * n + h - 1] = a[h * n + h] = '1';
+    a[(h - 1) * n + h] = a[h * n + h - 1] = '0';
+    return a.join('');
+  }
+
+  /** The cells that turn over if `seat` plays `cell`; [] means it is not a legal move. */
+  function flips(board, n, seat, cell) {
+    if (board[cell] !== '.') return [];
+    var me = String(seat), them = String(1 - seat), r = Math.floor(cell / n), c = cell % n, out = [];
+    for (var d = 0; d < 8; d++) {
+      var run = [], rr = r + DIRS[d][0], cc = c + DIRS[d][1];
+      while (rr >= 0 && cc >= 0 && rr < n && cc < n && board[rr * n + cc] === them) {
+        run.push(rr * n + cc); rr += DIRS[d][0]; cc += DIRS[d][1];
+      }
+      if (run.length && rr >= 0 && cc >= 0 && rr < n && cc < n && board[rr * n + cc] === me) out = out.concat(run);
+    }
+    return out;
+  }
+
+  function legal(board, n, seat) {
+    var out = [];
+    for (var i = 0; i < n * n; i++) {
+      var f = flips(board, n, seat, i);
+      if (f.length) out.push({ cell: i, flips: f });
+    }
+    return out;
+  }
+
+  /** How many legal moves `seat` has (stop: 1 only answers "any?"). Builds no lists. */
+  function options(board, n, seat, stop) {
+    var me = seat ? '1' : '0', them = seat ? '0' : '1', found = 0;
+    for (var i = 0; i < n * n; i++) {
+      if (board[i] !== '.') continue;
+      var r = (i / n) | 0, c = i % n;
+      for (var d = 0; d < 8; d++) {
+        var dr = DIRS[d][0], dc = DIRS[d][1], rr = r + dr, cc = c + dc, run = 0;
+        while (rr >= 0 && cc >= 0 && rr < n && cc < n && board[rr * n + cc] === them) { run++; rr += dr; cc += dc; }
+        if (run && rr >= 0 && cc >= 0 && rr < n && cc < n && board[rr * n + cc] === me) { found++; break; }
+      }
+      if (stop && found) return found;
+    }
+    return found;
+  }
+
+  function put(board, seat, cell, turned) {
+    var a = board.split('');
+    a[cell] = String(seat);
+    turned.forEach(function (i) { a[i] = String(seat); });
+    return a.join('');
+  }
+
+  function count(board, seat) { return board.split(String(seat)).length - 1; }
+
+  function setup(players, dark, size) {
+    var n = size === 'small' ? 6 : 8;
+    return { players: dark === 1 ? [players[1], players[0]] : players.slice(), size: n, board: start(n), turn: 0,
+      status: 'active', winner: null, last: null, plies: 0 };
+  }
+
+  function place(s, player, cell) {
+    if (s.status !== 'active') return { ok: false, error: 'This game is over.' };
+    if (s.players[s.turn] !== player) return { ok: false, error: "It's not your turn." };
+    if (!Number.isInteger(cell) || cell < 0 || cell >= s.size * s.size) return { ok: false, error: 'Choose a square on the board.' };
+    if (s.board[cell] !== '.') return { ok: false, error: 'There is already a disc there.' };
+    var f = flips(s.board, s.size, s.turn, cell);
+    if (!f.length) return { ok: false, error: 'A move must trap at least one of the other discs.' };
+    s.board = put(s.board, s.turn, cell, f);
+    s.plies++;
+    s.last = { player: player, cell: cell, flips: f, skipped: null };
+    var other = 1 - s.turn;
+    if (legal(s.board, s.size, other).length) s.turn = other;
+    else if (legal(s.board, s.size, s.turn).length) s.last.skipped = s.players[other];
+    else {
+      s.status = 'finished';
+      var a = count(s.board, 0), b = count(s.board, 1);
+      s.winner = a === b ? null : s.players[a > b ? 0 : 1];
+    }
+    return { ok: true };
+  }
+
+  return { start: start, flips: flips, legal: legal, options: options, put: put, count: count, setup: setup, place: place };
+})();
+
+GN.games.reversi = (function () {
+  var R = GN.reversi;
+  return {
+    id: 'reversi', name: 'Reversi', version: '1.0.0', rulesVersion: 1, minutes: 20,
+    description: 'Trap a line of discs between two of yours and they all turn to your side. The lead can change hands on the very last move.',
+    players: { min: 2, max: 2 },
+    options: [
+      { id: 'size', label: 'Board', type: 'choice', default: 'full',
+        choices: [{ value: 'full', label: 'Full: 8 × 8' }, { value: 'small', label: 'Quick: 6 × 6' }] },
+      { id: 'dark', label: 'Who plays Dark (moves first)', type: 'choice', default: 'alternate',
+        choices: [{ value: 'alternate', label: 'Take turns playing Dark' }, { value: 'seat', label: 'The first seat (usually the host)' },
+          { value: 'random', label: 'Decided at random' }] },
+    ],
+    anytime: [],
+
+    setup: function (ctx) { return R.setup(ctx.players, GN.util.firstSeat(ctx, ctx.options.dark), ctx.options.size); },
+    actors: function (s) { return s.status === 'active' ? [s.players[s.turn]] : []; },
+
+    apply: function (s, player, action) {
+      if (action.type !== 'place') return { ok: false, error: 'Unknown move.' };
+      var r = R.place(s, player, action.cell);
+      if (!r.ok) return r;
+      var events = [{ type: 'place', public: s.last }];
+      var out = { ok: true, state: s, events: events, response: { flips: s.last.flips.length } };
+      if (s.status === 'finished') {
+        var scores = {};
+        s.players.forEach(function (p, i) { scores[p] = R.count(s.board, i); });
+        out.result = { status: 'finished', winners: s.winner ? [s.winner] : [], scores: scores, adjustments: [],
+          reason: s.winner ? 'most discs' : 'equal discs' };
+        events.push({ type: 'end', public: { winners: out.result.winners, scores: scores, reason: out.result.reason } });
+      }
+      return out;
+    },
+
+    view: function (s) {
+      return { players: s.players, size: s.size, board: s.board, turn: s.turn, current: s.status === 'active' ? s.players[s.turn] : null,
+        legal: s.status === 'active' ? R.legal(s.board, s.size, s.turn) : [], counts: [R.count(s.board, 0), R.count(s.board, 1)],
+        last: s.last, status: s.status, winner: s.winner, moveCount: s.plies };
+    },
+
+    summary: function (s, players) {
+      var name = function (id) { return (players.filter(function (p) { return p.id === id; })[0] || {}).name || '?'; };
+      return name(s.players[0]) + ' ' + R.count(s.board, 0) + ' · ' + name(s.players[1]) + ' ' + R.count(s.board, 1) +
+        (s.status === 'active' ? ' · ' + name(s.players[s.turn]) + ' to move' : '');
+    },
+  };
+})();
+
+
+// ---- src/games/reversi/bot.js
+/** Reversi opponent: corners and choice of moves first, discs only at the end. */
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.bots = GN.bots || {};
+
+GN.bots.reversi = {
+  choose: function (state, me, ctx) {
+    var R = GN.reversi, n = state.size, seat = state.players.indexOf(me), last = n - 1;
+    /** Corners are safe for good; the squares beside an empty corner hand it over. */
+    var worth = function (board, i) {
+      var r = Math.floor(i / n), c = i % n;
+      var er = Math.min(r, last - r), ec = Math.min(c, last - c);
+      if (!er && !ec) return 120;
+      if (er <= 1 && ec <= 1) return board[(r < n / 2 ? 0 : last) * n + (c < n / 2 ? 0 : last)] === '.' ? (er && ec ? -45 : -20) : 5;
+      return !er || !ec ? 9 : 0;
+    };
+    var spec = {
+      state: { b: state.board, t: seat, done: false },
+      moves: function (s) {
+        return R.legal(s.b, n, s.t).sort(function (x, y) { return worth(s.b, y.cell) - worth(s.b, x.cell); });
+      },
+      play: function (s, m) {
+        var b = R.put(s.b, s.t, m.cell, m.flips), o = 1 - s.t;
+        if (R.options(b, n, o, 1)) return { b: b, t: o, done: false };
+        return R.options(b, n, s.t, 1) ? { b: b, t: s.t, done: false } : { b: b, t: o, done: true };
+      },
+      mine: function (s) { return s.t === seat; },
+      over: function (s) { return s.done; },
+      score: function (s) {
+        var lead = R.count(s.b, seat) - R.count(s.b, 1 - seat);
+        if (s.done) return lead > 0 ? 100000 + lead : lead < 0 ? -100000 + lead : 0;
+        var v = 0, empty = 0;
+        for (var i = 0; i < s.b.length; i++) {
+          if (s.b[i] === '.') empty++;
+          else v += (s.b[i] === String(seat) ? 1 : -1) * worth(s.b, i);
+        }
+        v += 6 * (R.options(s.b, n, seat) - R.options(s.b, n, 1 - seat));
+        return v + (empty < 12 ? lead * 3 : -lead);
+      },
+    };
+    var l = { easy: { depth: 1, slack: 60, blunder: 0.15 }, normal: { depth: 2, slack: 6 }, hard: { depth: 6, nodes: 9000 } }[GN.level(ctx.level)];
+    l.rng = ctx.rng;
+    return { type: 'place', cell: GN.search.best(spec, l).cell };
+  },
+};
+
+
+// ---- src/games/seabattle/rules.js
+/**
+ * Sea Battle for two players: hide a fleet, then find the other one.
+ *
+ *  - Both players place five ships (5, 4, 3, 3 and 2 squares) on their own 10 x 10
+ *    waters at the same time. Ships lie across or down and may touch but not overlap.
+ *  - Then players take turns calling a square. The answer is always a hit or a miss, and
+ *    a ship whose every square is hit sinks and is shown. Sinking all five wins.
+ *  - Option: a hit earns another shot.
+ *
+ * Hidden information: ship positions. A view holds the viewer's own ships only; ships
+ * appear to everyone once sunk, and all of them when the game is over.
+ *
+ * ships[id] = [{r, c, n, v}] (v: runs down); shots[id] = 100 characters about shots fired
+ * AT that player's waters: '.' untried, 'o' miss, 'x' hit.
+ */
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.games = GN.games || {};
+
+GN.seabattle = (function () {
+  var N = 10, FLEET = [5, 4, 3, 3, 2];
+  var NAMES = ['Galleon', 'Frigate', 'Brig', 'Cutter', 'Sloop'];
+
+  function cells(ship) {
+    var out = [];
+    for (var i = 0; i < ship.n; i++) out.push(ship.v ? (ship.r + i) * N + ship.c : ship.r * N + ship.c + i);
+    return out;
+  }
+  function fits(ship) {
+    return ship.r >= 0 && ship.c >= 0 && (ship.v ? ship.r + ship.n <= N && ship.c < N : ship.c + ship.n <= N && ship.r < N);
+  }
+
+  /** The fleet in its fixed order with nothing overlapping, or null. */
+  function cleanFleet(list) {
+    if (!Array.isArray(list) || list.length !== FLEET.length) return null;
+    var used = {}, out = [];
+    for (var i = 0; i < FLEET.length; i++) {
+      var x = list[i];
+      if (!x || !Number.isInteger(x.r) || !Number.isInteger(x.c)) return null;
+      var ship = { r: x.r, c: x.c, n: FLEET[i], v: x.v === true };
+      if (!fits(ship)) return null;
+      var own = cells(ship);
+      for (var k = 0; k < own.length; k++) { if (used[own[k]]) return null; used[own[k]] = true; }
+      out.push(ship);
+    }
+    return out;
+  }
+
+  function randomFleet(rng) {
+    var used = {};
+    return FLEET.map(function (n) {
+      for (;;) {
+        var v = rng() < 0.5, ship = { r: Math.floor(rng() * (v ? N - n + 1 : N)), c: Math.floor(rng() * (v ? N : N - n + 1)), n: n, v: v };
+        var own = cells(ship);
+        if (own.some(function (x) { return used[x]; })) continue;
+        own.forEach(function (x) { used[x] = true; });
+        return ship;
+      }
+    });
+  }
+
+  function sunk(ships, shots) {
+    return (ships || []).map(function (s, i) { return { i: i, ship: s }; }).filter(function (x) {
+      return cells(x.ship).every(function (k) { return shots[k] === 'x'; });
+    });
+  }
+
+  function setup(players, first, streak) {
+    var s = { players: players.slice(), phase: 'place', ships: {}, shots: {}, turn: first || 0, streak: !!streak,
+      status: 'active', winner: null, last: null, fired: 0 };
+    players.forEach(function (p) { s.ships[p] = null; s.shots[p] = Array(N * N + 1).join('.'); });
+    return s;
+  }
+
+  function place(s, player, list) {
+    if (s.phase !== 'place') return { ok: false, error: 'The battle has already started.' };
+    if (s.ships[player]) return { ok: false, error: 'Your fleet is already at sea.' };
+    var fleet = cleanFleet(list);
+    if (!fleet) return { ok: false, error: 'Place all five ships on the board without overlapping.' };
+    s.ships[player] = fleet;
+    if (s.players.every(function (p) { return s.ships[p]; })) s.phase = 'fire';
+    return { ok: true };
+  }
+
+  function fire(s, player, cell) {
+    if (s.phase !== 'fire') return { ok: false, error: 'Wait until both fleets are placed.' };
+    if (s.players[s.turn] !== player) return { ok: false, error: "It's not your turn." };
+    if (!Number.isInteger(cell) || cell < 0 || cell >= N * N) return { ok: false, error: 'Choose a square to fire at.' };
+    var foe = s.players[1 - s.turn], shots = s.shots[foe];
+    if (shots[cell] !== '.') return { ok: false, error: 'You have already fired there.' };
+    var target = s.ships[foe].filter(function (x) { return cells(x).indexOf(cell) >= 0; })[0];
+    shots = shots.slice(0, cell) + (target ? 'x' : 'o') + shots.slice(cell + 1);
+    s.shots[foe] = shots;
+    s.fired++;
+    var down = target && cells(target).every(function (k) { return shots[k] === 'x'; });
+    s.last = { player: player, at: foe, cell: cell, hit: !!target, sank: down ? s.ships[foe].indexOf(target) : null };
+    if (down && sunk(s.ships[foe], shots).length === FLEET.length) { s.status = 'finished'; s.winner = player; }
+    else if (!(target && s.streak)) s.turn = 1 - s.turn;
+    return { ok: true };
+  }
+
+  return { N: N, FLEET: FLEET, NAMES: NAMES, cells: cells, cleanFleet: cleanFleet, randomFleet: randomFleet, sunk: sunk,
+    setup: setup, place: place, fire: fire };
+})();
+
+GN.games.seabattle = (function () {
+  var B = GN.seabattle;
+  return {
+    id: 'seabattle', name: 'Sea Battle', version: '1.0.0', rulesVersion: 1, minutes: 15,
+    description: 'Hide five ships in your waters, then call shots to find the other fleet before yours is on the sea bed.',
+    players: { min: 2, max: 2 },
+    options: [
+      { id: 'streak', label: 'A hit earns another shot', type: 'boolean', default: false, help: 'Faster and swingier. Off is the traditional game.' },
+      { id: 'first', label: 'Who fires first', type: 'choice', default: 'alternate',
+        choices: [{ value: 'alternate', label: 'Take turns firing first' }, { value: 'seat', label: 'The first seat (usually the host)' },
+          { value: 'random', label: 'Decided at random' }] },
+    ],
+    anytime: [],
+
+    setup: function (ctx) { return B.setup(ctx.players, GN.util.firstSeat(ctx, ctx.options.first), ctx.options.streak); },
+
+    /** Placing is simultaneous: everyone without a fleet may act. */
+    actors: function (s) {
+      if (s.status !== 'active') return [];
+      return s.phase === 'place' ? s.players.filter(function (p) { return !s.ships[p]; }) : [s.players[s.turn]];
+    },
+
+    apply: function (s, player, action) {
+      if (action.type === 'place') {
+        var p = B.place(s, player, action.ships);
+        if (!p.ok) return p;
+        return { ok: true, state: s, events: [{ type: 'ready', public: { player: player } }], response: { phase: s.phase } };
+      }
+      if (action.type !== 'fire') return { ok: false, error: 'Unknown move.' };
+      var r = B.fire(s, player, action.cell);
+      if (!r.ok) return r;
+      var events = [{ type: 'fire', public: s.last }];
+      var out = { ok: true, state: s, events: events, response: { hit: s.last.hit, sank: s.last.sank } };
+      if (s.status === 'finished') {
+        out.result = { status: 'finished', winners: [s.winner], scores: null, adjustments: [], reason: 'the whole fleet sunk' };
+        events.push({ type: 'end', public: { winners: [s.winner], reason: out.result.reason } });
+      }
+      return out;
+    },
+
+    view: function (s, viewer) {
+      var waters = {}, placed = {};
+      s.players.forEach(function (p) {
+        placed[p] = !!s.ships[p];
+        waters[p] = { shots: s.shots[p], sunk: B.sunk(s.ships[p], s.shots[p]) };
+      });
+      return { players: s.players, phase: s.phase, placed: placed, waters: waters, turn: s.turn, streak: s.streak,
+        current: s.status === 'active' && s.phase === 'fire' ? s.players[s.turn] : null,
+        mine: viewer && s.ships.hasOwnProperty(viewer) ? { ships: s.ships[viewer] } : null,
+        fleets: s.status === 'finished' ? s.ships : null,
+        last: s.last, status: s.status, winner: s.winner, fired: s.fired };
+    },
+
+    summary: function (s, players) {
+      var name = function (id) { return (players.filter(function (p) { return p.id === id; })[0] || {}).name || '?'; };
+      if (s.status === 'finished') return name(s.winner) + ' won in ' + s.fired + ' shots';
+      if (s.phase === 'place') return 'Placing ships';
+      return s.players.map(function (p) { return name(p) + ' ' + (B.FLEET.length - B.sunk(s.ships[p], s.shots[p]).length) + ' afloat'; }).join(' · ');
+    },
+  };
+})();
+
+
+// ---- src/games/seabattle/bot.js
+/**
+ * Sea Battle opponent. It aims from what a player could see: its own shots and the ships
+ * already sunk. It never reads the hidden fleet.
+ */
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.bots = GN.bots || {};
+
+GN.bots.seabattle = {
+  choose: function (state, me, ctx) {
+    var B = GN.seabattle, N = B.N, rng = ctx.rng, level = GN.level(ctx.level);
+    if (state.phase === 'place') return { type: 'place', ships: B.randomFleet(rng) };
+    var foe = state.players.filter(function (p) { return p !== me; })[0];
+    var seen = GN.games.seabattle.view(state, me).waters[foe];        // the public picture, nothing more
+    var shots = seen.shots, gone = {}, left = B.FLEET.slice();
+    seen.sunk.forEach(function (x) { left[x.i] = 0; B.cells(x.ship).forEach(function (k) { gone[k] = true; }); });
+    left = left.filter(Boolean);
+    var open = [], live = [];
+    for (var i = 0; i < N * N; i++) { if (shots[i] === '.') open.push(i); else if (shots[i] === 'x' && !gone[i]) live.push(i); }
+    var pick = function (list) { return { type: 'fire', cell: list[Math.floor(rng() * list.length)] }; };
+    var beside = open.filter(function (k) {
+      return live.some(function (h) { return (Math.abs(h - k) === N) || (Math.abs(h - k) === 1 && Math.floor(h / N) === Math.floor(k / N)); });
+    });
+    if (level === 'easy') return pick(beside.length && rng() < 0.75 ? beside : open);
+    if (level === 'normal' && !live.length) return pick(open.filter(function (k) { return (Math.floor(k / N) + k) % 2 === 0; }).concat(open.length < 20 ? open : []));
+
+    // how many ways the remaining ships could lie across each open square
+    var heat = {};
+    left.forEach(function (n) {
+      for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) [false, true].forEach(function (v) {
+        if (v ? r + n > N : c + n > N) return;
+        var own = B.cells({ r: r, c: c, n: n, v: v }), hits = 0;
+        if (own.some(function (k) { return shots[k] === 'o' || gone[k]; })) return;
+        own.forEach(function (k) { if (shots[k] === 'x') hits++; });
+        if (live.length && !hits) return;
+        own.forEach(function (k) { if (shots[k] === '.') heat[k] = (heat[k] || 0) + Math.pow(12, hits); });
+      });
+    });
+    var top = Math.max.apply(null, open.map(function (k) { return heat[k] || 0; }));
+    return pick(open.filter(function (k) { return (heat[k] || 0) === top; }));
+  },
+};
+
+
 // ---- src/games/tictactoe/rules.js
+/**
+ * Tic-tac-toe, in two sizes.
+ *
+ *  classic   One 3 x 3 board: three in a row wins.
+ *  ultimate  Nine small boards arranged as one big one. The square you mark sends your
+ *            opponent to the small board in the same position. Win a small board to claim
+ *            that square of the big board; three claimed boards in a row win. Sent to a
+ *            board that is already decided, a player may choose any undecided board.
+ *            If nobody lines up three boards, whoever claimed more boards wins.
+ *
+ * Classic keeps its marks in board[cell]; ultimate in boards[small][cell], with big[small]
+ * null | player id | 'draw' and next = the board that must be played (-1 = any).
+ */
 var GN = typeof GN !== 'undefined' ? GN : {};
 GN.games = GN.games || {};
 
 GN.tictactoe = (function () {
   var LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+
   function winner(board) {
     for (var i = 0; i < LINES.length; i++) {
-      var line = LINES[i];
-      if (board[line[0]] && board[line[0]] === board[line[1]] && board[line[0]] === board[line[2]]) return line;
+      var line = LINES[i], who = board[line[0]];
+      if (who && who !== 'draw' && who === board[line[1]] && who === board[line[2]]) return line;
     }
     return null;
   }
-  function setup(players, first) {
-    return { players: players.slice(), board: [null,null,null,null,null,null,null,null,null], turn: first || 0,
+  function nine(make) { var a = []; for (var i = 0; i < 9; i++) a.push(make ? make() : null); return a; }
+  function full(board) { return board.every(function (x) { return x; }); }
+
+  function setup(players, first, variant) {
+    var s = { players: players.slice(), variant: variant === 'ultimate' ? 'ultimate' : 'classic', board: nine(), turn: first || 0,
       status: 'active', winner: null, line: null, moves: [] };
+    if (s.variant === 'ultimate') { s.boards = nine(nine); s.big = nine(); s.next = -1; }
+    return s;
   }
-  return { LINES: LINES, winner: winner, setup: setup };
+
+  function markClassic(s, player, cell) {
+    if (s.board[cell]) return { ok: false, error: 'That square is already occupied.' };
+    s.board[cell] = player;
+    s.moves.push({ player: player, cell: cell });
+    s.line = winner(s.board);
+    if (s.line) { s.status = 'finished'; s.winner = player; }
+    else if (full(s.board)) s.status = 'finished';
+    return { ok: true };
+  }
+
+  function markUltimate(s, player, cell, small) {
+    if (!Number.isInteger(small) || small < 0 || small > 8) return { ok: false, error: 'Choose one of the nine small boards.' };
+    if (s.big[small]) return { ok: false, error: 'That board is already decided.' };
+    if (s.next >= 0 && s.next !== small) return { ok: false, error: 'Play in the highlighted board.' };
+    if (s.boards[small][cell]) return { ok: false, error: 'That square is already occupied.' };
+    s.boards[small][cell] = player;
+    var claimed = null;
+    if (winner(s.boards[small])) claimed = player; else if (full(s.boards[small])) claimed = 'draw';
+    if (claimed) s.big[small] = claimed;
+    s.moves.push({ player: player, cell: cell, board: small, claimed: claimed });
+    s.line = winner(s.big);
+    s.next = s.big[cell] ? -1 : cell;
+    if (s.line) { s.status = 'finished'; s.winner = player; }
+    else if (full(s.big)) {
+      s.status = 'finished';
+      var n = s.players.map(function (p) { return s.big.filter(function (x) { return x === p; }).length; });
+      s.winner = n[0] === n[1] ? null : s.players[n[0] > n[1] ? 0 : 1];
+    }
+    return { ok: true };
+  }
+
+  function mark(s, player, cell, small) {
+    if (s.status !== 'active') return { ok: false, error: 'This game is over.' };
+    if (s.players[s.turn] !== player) return { ok: false, error: "It's not your turn." };
+    if (!Number.isInteger(cell) || cell < 0 || cell > 8) return { ok: false, error: 'Choose one of the nine squares.' };
+    var r = s.variant === 'ultimate' ? markUltimate(s, player, cell, small) : markClassic(s, player, cell);
+    if (r.ok && s.status === 'active') s.turn = 1 - s.turn;
+    return r;
+  }
+
+  return { LINES: LINES, winner: winner, setup: setup, mark: mark };
 })();
 
 GN.games.tictactoe = {
-  id: 'tictactoe', name: 'Tic-tac-toe', version: '1.0.0', rulesVersion: 1, minutes: 3,
-  description: 'Place three marks in a row across, down or diagonally before your opponent.',
+  id: 'tictactoe', name: 'Tic-tac-toe', version: '1.1.0', rulesVersion: 2, minutes: 5,
+  description: 'Three in a row on one board, or play Ultimate: nine boards at once, where every move decides where your opponent plays next.',
   players: { min: 2, max: 2 },
-  options: [{ id: 'first', label: 'Who goes first', type: 'choice', default: 'seat',
-    choices: [{ value: 'seat', label: 'The first seat (usually the host)' }, { value: 'random', label: 'Decided at random' }] }],
-  setup: function (ctx) { return GN.tictactoe.setup(ctx.players, ctx.options.first === 'random' ? Math.floor(ctx.rng() * 2) : 0); },
+  options: [
+    { id: 'variant', label: 'Board', type: 'choice', default: 'classic',
+      choices: [{ value: 'classic', label: 'Classic: one board' }, { value: 'ultimate', label: 'Ultimate: nine boards in one' }] },
+    { id: 'first', label: 'Who goes first', type: 'choice', default: 'alternate',
+      choices: [{ value: 'alternate', label: 'Take turns going first' }, { value: 'seat', label: 'The first seat (usually the host)' },
+        { value: 'random', label: 'Decided at random' }] }],
+  anytime: [],
+  setup: function (ctx) { return GN.tictactoe.setup(ctx.players, GN.util.firstSeat(ctx, ctx.options.first), ctx.options.variant); },
   actors: function (s) { return s.status === 'active' ? [s.players[s.turn]] : []; },
   apply: function (s, player, action) {
-    if (s.status !== 'active') return { ok: false, error: 'This game is over.' };
-    if (s.players[s.turn] !== player) return { ok: false, error: "It's not your turn." };
-    if (!action || action.type !== 'mark' || !Number.isInteger(action.cell) || action.cell < 0 || action.cell > 8) return { ok: false, error: 'Choose one of the nine squares.' };
-    if (s.board[action.cell]) return { ok: false, error: 'That square is already occupied.' };
-    s.board[action.cell] = player;
-    s.moves.push({ player: player, cell: action.cell });
-    s.line = GN.tictactoe.winner(s.board);
-    if (s.line) { s.status = 'finished'; s.winner = player; }
-    else if (s.moves.length === 9) s.status = 'finished';
-    else s.turn = 1 - s.turn;
-    var events = [{ type: 'mark', public: { player: player, cell: action.cell } }];
-    var out = { ok: true, state: s, events: events, response: { cell: action.cell } };
+    if (!action || action.type !== 'mark') return { ok: false, error: 'Choose a square.' };
+    var r = GN.tictactoe.mark(s, player, action.cell, action.board);
+    if (!r.ok) return r;
+    var last = s.moves[s.moves.length - 1];
+    var events = [{ type: 'mark', public: last }];
+    var out = { ok: true, state: s, events: events, response: { cell: last.cell } };
     if (s.status === 'finished') {
-      out.result = { status: 'finished', winners: s.winner ? [s.winner] : [], scores: null, adjustments: [],
-        reason: s.winner ? 'three in a row' : 'the board is full: a draw', line: s.line };
-      events.push({ type: 'end', public: { winners: out.result.winners, line: s.line, reason: out.result.reason } });
+      var what = s.variant === 'ultimate' ? (s.line ? 'three boards in a row' : s.winner ? 'more boards claimed' : 'boards claimed are level') :
+        s.winner ? 'three in a row' : 'the board is full: a draw';
+      out.result = { status: 'finished', winners: s.winner ? [s.winner] : [], scores: null, adjustments: [], reason: what, line: s.line };
+      events.push({ type: 'end', public: { winners: out.result.winners, line: s.line, reason: what } });
     }
     return out;
   },
-  view: function (s) { return { players: s.players, board: s.board, turn: s.turn, current: s.status === 'active' ? s.players[s.turn] : null,
-    status: s.status, winner: s.winner, line: s.line, last: s.moves[s.moves.length - 1] || null, moveCount: s.moves.length }; },
+  view: function (s) {
+    var v = { players: s.players, variant: s.variant || 'classic', board: s.board, turn: s.turn, current: s.status === 'active' ? s.players[s.turn] : null,
+      status: s.status, winner: s.winner, line: s.line, last: s.moves[s.moves.length - 1] || null, moveCount: s.moves.length };
+    if (s.variant === 'ultimate') { v.boards = s.boards; v.big = s.big; v.next = s.next; }
+    return v;
+  },
   summary: function (s, players) {
     var name = function (id) { return (players.filter(function (p) { return p.id === id; })[0] || {}).name || '?'; };
     if (s.status === 'finished') return s.winner ? name(s.winner) + ' won' : 'Draw';
-    return s.moves.length + ' moves played · ' + name(s.players[s.turn]) + ' to move';
+    return s.moves.length + (s.moves.length === 1 ? ' move' : ' moves') + ' played · ' + name(s.players[s.turn]) + ' to move';
   },
 };
+
+
+// ---- src/games/tictactoe/bot.js
+/** Tic-tac-toe opponent: perfect on the classic board at Hard, a look-ahead on Ultimate. */
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.bots = GN.bots || {};
+
+GN.bots.tictactoe = (function () {
+  var WORTH = [3, 2, 3, 2, 4, 2, 3, 2, 3];          // corners and centre make more lines
+
+  function lines(board, me, unit) {
+    var total = 0;
+    GN.tictactoe.LINES.forEach(function (l) {
+      var mine = 0, theirs = 0;
+      l.forEach(function (i) { if (board[i] === me) mine++; else if (board[i]) theirs++; });
+      if (mine && !theirs) total += unit * (mine === 2 ? 5 : 1);
+      if (theirs && !mine) total -= unit * (theirs === 2 ? 5 : 1);
+    });
+    return total;
+  }
+
+  /** A copy of only what the search changes (the move list would grow without use). */
+  function light(s) {
+    return { players: s.players, variant: s.variant, board: s.board && s.board.slice(), turn: s.turn, status: s.status, winner: s.winner, line: s.line, moves: [],
+      boards: s.boards && s.boards.map(function (b) { return b.slice(); }), big: s.big && s.big.slice(), next: s.next };
+  }
+
+  return {
+    choose: function (state, me, ctx) {
+      var ultimate = state.variant === 'ultimate';
+      var spec = {
+        state: light(state),
+        moves: function (s) {
+          var out = [];
+          if (!ultimate) { s.board.forEach(function (x, i) { if (!x) out.push([i]); }); }
+          else s.boards.forEach(function (b, k) {
+            if (s.big[k] || (s.next >= 0 && s.next !== k)) return;
+            b.forEach(function (x, i) { if (!x) out.push([i, k]); });
+          });
+          return out.sort(function (a, b) { return WORTH[b[0]] - WORTH[a[0]]; });
+        },
+        play: function (s, m) { var n = light(s); GN.tictactoe.mark(n, n.players[n.turn], m[0], m[1]); return n; },
+        mine: function (s) { return s.players[s.turn] === me; },
+        over: function (s) { return s.status !== 'active'; },
+        score: function (s) {
+          if (s.status !== 'active') return s.winner === me ? 100000 : s.winner ? -100000 : 0;
+          if (!ultimate) return lines(s.board, me, 1);
+          var v = lines(s.big, me, 60);
+          s.big.forEach(function (o, k) {
+            if (o) v += o === me ? 40 * WORTH[k] : o === 'draw' ? 0 : -40 * WORTH[k];
+            else v += lines(s.boards[k], me, 2);
+          });
+          if (s.next < 0) v += (s.players[s.turn] === me ? 1 : -1) * 15;
+          return v;
+        },
+      };
+      var limits = ultimate ? { easy: { depth: 1, slack: 30 }, normal: { depth: 3 }, hard: { depth: 7, nodes: 30000 } }
+        : { easy: { depth: 1, blunder: 0.35 }, normal: { depth: 2, blunder: 0.12 }, hard: { depth: 9 } };
+      var l = limits[GN.level(ctx.level)];
+      l.rng = ctx.rng;
+      var m = GN.search.best(spec, l);
+      return ultimate ? { type: 'mark', cell: m[0], board: m[1] } : { type: 'mark', cell: m[0] };
+    },
+  };
+})();
 
 
 // ---- src/games/wordwright/rules.js
@@ -3071,11 +4779,16 @@ GN.games.wordwright = (function () {
 
 
 // ---- src/games/wordwright/bot.js
-/** A bounded, deterministic casual opponent. The rules remain the final judge. */
+/**
+ * A bounded, deterministic opponent. It finds legal plays the same way at every level;
+ * the level decides how good a play it is content with. The rules remain the final judge.
+ */
 var GN = typeof GN !== 'undefined' ? GN : {};
 GN.bots = GN.bots || {};
 
 GN.bots.wordwright = {
+  force: { dictionary: true },       // without a word list it would have nothing to play
+
   choose: function (state, player, ctx) {
     var dict = null;
     try { dict = ctx.services && ctx.services.dict && ctx.services.dict(); } catch (e) { dict = null; }
@@ -3084,6 +4797,7 @@ GN.bots.wordwright = {
     }
     var W = GN.wordwright, board = state.board, rack = state.racks[player];
     var start = Date.now(), nodes = 0, stopped = false, best = null;
+    var content = { easy: 12, normal: 24, hard: Infinity }[GN.level(ctx.level)], modest = null;
     var occupied = [], counts = {}, rackCounts = {};
     for (var r = 0; r < W.SIZE; r++) for (var c = 0; c < W.SIZE; c++) {
       if (board[r][c]) {
@@ -3112,7 +4826,9 @@ GN.bots.wordwright = {
       }
       if (!placed.length || placed.length > rack.length) return;
       var score = W.evaluateMove(board, rack, placed, dict);
-      if (score.ok && (!best || score.score > best.score)) best = { score: score.score, placements: placed };
+      if (!score.ok) return;
+      if (score.score <= content) { if (!best || score.score > best.score) best = { score: score.score, placements: placed }; }
+      else if (!modest || score.score < modest.score) modest = { score: score.score, placements: placed };
     }
     dict.forEach(function (entry) {
       if (stopped || !withinLimit()) return;
@@ -3139,6 +4855,7 @@ GN.bots.wordwright = {
         }
       }
     });
+    best = best || modest;             // nothing modest enough: the smallest play there is
     if (best) return { type: 'play', placements: best.placements };
     return state.bag.length >= W.RACK_SIZE && rack.length ? { type: 'exchange', letters: rack.slice() } : { type: 'pass' };
   },

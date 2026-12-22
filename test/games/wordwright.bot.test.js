@@ -96,13 +96,17 @@ test('bot exchanges or passes, handles stale calls, and retries word list errors
   assert.equal(pass.match.view.moves.at(-1).type, 'pass');
 });
 
-test('bot table rematches stay Wordwright with dictionary enabled', () => {
+test('a computer table can change game, and Wordwright there always uses the dictionary', () => {
   const { w, table, match } = started();
   w.join('Bob');
   const ended = w.call('abandon', w.tokens.Ann, match.id, w.req(0));
   assert.equal(ended.ok, true);
   let t = w.call('table', w.tokens.Ann, table.id).table;
-  assert.equal(w.call('configure', w.tokens.Ann, t.id, w.req(t.rev), { gameId: 'checkers' }).ok, false);
+  t = w.call('configure', w.tokens.Ann, t.id, w.req(t.rev), { gameId: 'checkers' }).table;
+  assert.equal(t.game_id, 'checkers');
+  assert.equal(t.seats.filter((s) => s.bot).length, 1);
+  assert.equal(t.options.game.dictionary, undefined);
+  t = w.call('configure', w.tokens.Ann, t.id, w.req(t.rev), { gameId: 'wordwright' }).table;
   t = w.call('configure', w.tokens.Ann, t.id, w.req(t.rev), { options: { dictionary: false }, inviteOnly: false }).table;
   assert.equal(t.options.game.dictionary, true);
   assert.equal(t.options.inviteOnly, true);

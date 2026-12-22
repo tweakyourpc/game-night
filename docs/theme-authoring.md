@@ -1,6 +1,6 @@
 # Theme authoring
 
-Two shared themes ship: Walnut Parlor (`walnut`) and Slate Study (`slate`). Their schemas are the actual JSON files under `src/themes/<id>/theme.json`; register metadata in `src/themes/themes.js`.
+Four shared themes ship: Walnut Parlor (`walnut`), Slate Study (`slate`), Card Room (`cardroom`) and Midnight Arcade (`midnight`). Their schemas are the actual JSON files under `src/themes/<id>/theme.json`; register metadata in `src/themes/themes.js`.
 
 The browser's `GNC.applyTheme` maps `colors`, `typography`, `textures`, `borders` and `controls` to CSS variables. Player color arrays use corresponding text colors and symbols so color is not the only cue. Sounds use the theme's synthesized palette. Current textures are CSS expressions, and browser fonts use locally available font stacks; Cinzel is bundled for the optional EffectCraft tool, not fetched by the browser.
 

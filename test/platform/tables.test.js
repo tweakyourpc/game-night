@@ -16,7 +16,7 @@ test('creating a table is retry-safe: the same action id makes one table', () =>
   assert.equal(a.table.id, b.table.id);
   assert.equal(b.duplicate, true);
   assert.equal(w.deps.store.list('Tables').length, 1);
-  assert.equal(w.call('createTable', w.tokens.Ann, { gameId: 'chess' }, w.aid()).code, 'NO_GAME');
+  assert.equal(w.call('createTable', w.tokens.Ann, { gameId: 'no-such-game' }, w.aid()).code, 'NO_GAME');
   assert.equal(w.call('createTable', w.tokens.Ann, { gameId: 'race', options: { goal: 7 } }, w.aid()).code, 'BAD_OPTION');
 });
 

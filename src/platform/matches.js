@@ -34,9 +34,9 @@ GN.matches = (function () {
     return mem ? mem.name : '(unknown)';
   }
 
-  function ctxFor(m) {
+  function ctxFor(m, level) {
     return { rng: GN.deps.rng, now: now(), services: GN.deps.services, options: m.options,
-      players: m.players.map(function (p) { return p.id; }) };
+      players: m.players.map(function (p) { return p.id; }), level: GN.level(level) };
   }
 
   function isPlayer(m, memberId) {
@@ -77,9 +77,13 @@ GN.matches = (function () {
     var existing = store().get('Matches', matchId);
     if (existing) return existing;
     var g = GN.catalog.game(table.game_id);
-    var players = table.seats.map(function (s) { return { id: s.member_id, name: s.bot ? 'Computer' : nameOf(s.member_id), bot: !!s.bot }; });
+    var players = table.seats.map(function (s) {
+      var p = { id: s.member_id, name: s.bot ? GN.tables.seatName(s, table) : nameOf(s.member_id), bot: !!s.bot };
+      if (s.bot) p.level = GN.level(table.options.level);
+      return p;
+    });
     var opts = GN.catalog.options(g, table.options && table.options.game);
-    var ctx = { rng: GN.deps.rng, now: now(), services: GN.deps.services, options: opts,
+    var ctx = { rng: GN.deps.rng, now: now(), services: GN.deps.services, options: opts, round: table.match_count || 0,
       players: players.map(function (p) { return p.id; }) };
     var state = g.setup(ctx);
     var m = {
@@ -192,18 +196,33 @@ GN.matches = (function () {
       store().refresh();
       var me = GN.identity.auth(token), m = load(matchId);
       if (!m.players.some(function (p) { return p.id === me.id && !p.bot; })) GN.fail('You are not playing in this game.', 'FORBIDDEN');
-      var bot = m.players.filter(function (p) { return p.bot; })[0];
-      if (!bot || !GN.bots || !GN.bots[m.game_id]) GN.fail('This game has no computer opponent.', 'BAD_REQUEST');
+      var bots = m.players.filter(function (p) { return p.bot; });
+      if (!bots.length || !GN.bots || !GN.bots[m.game_id]) GN.fail('This game has no computer opponent.', 'BAD_REQUEST');
       var req = { expectedRevision: expectedRevision, actionId: 'bot_' + expectedRevision };
       var done = GN.util.findAction(m.actions, req.actionId);
-      if (done) return commitMove(m, bot.id, {}, req, me);
+      if (done) return commitMove(m, done.player, {}, req, me);
       if (expectedRevision !== m.rev) return { ok: false, code: 'STALE', match: viewFor(m, me), error: 'The game changed a moment ago.' };
-      if (m.status !== 'active' || GN.catalog.game(m.game_id).actors(m.state).indexOf(bot.id) < 0) GN.fail("It's not the computer's turn.", 'NOT_YOUR_TURN');
-      var action = GN.bots[m.game_id].choose(m.state, bot.id, ctxFor(m));
+      var acting = m.status === 'active' ? GN.catalog.game(m.game_id).actors(m.state) : [];
+      var bot = bots.filter(function (p) { return acting.indexOf(p.id) >= 0; })[0];
+      if (!bot) GN.fail("It's not the computer's turn.", 'NOT_YOUR_TURN');
+      var action = GN.bots[m.game_id].choose(GN.util.clone(m.state), bot.id, ctxFor(m, bot.level));
       return commitMove(m, bot.id, action, req, me);
     });
     if (out.ok && !out.duplicate) GN.outbox.flushQuietly();
     return out;
+  }
+
+  /**
+   * A suggested move, only in games against the computer. The bot plays the asker's
+   * seat, so it uses exactly what that player may see. Nothing is written.
+   */
+  function hint(token, matchId) {
+    var me = GN.identity.auth(token), m = load(matchId);
+    if (!isPlayer(m, me.id)) GN.fail('You are not playing in this game.', 'FORBIDDEN');
+    var bot = (GN.bots || {})[m.game_id];
+    if (!bot || bot.hints === false || !m.players.some(function (p) { return p.bot; })) GN.fail('Hints are for games against the computer.', 'BAD_REQUEST');
+    if (m.status !== 'active' || GN.catalog.game(m.game_id).actors(m.state).indexOf(me.id) < 0) GN.fail("It's not your turn.", 'NOT_YOUR_TURN');
+    return { ok: true, rev: m.rev, action: bot.choose(GN.util.clone(m.state), me.id, ctxFor(m, 'hard')) };
   }
 
   /** A read-only question for the game (e.g. Wordwright's live score preview). */
@@ -257,7 +276,7 @@ GN.matches = (function () {
   }
 
   return {
-    act: act, botTurn: botTurn, abandon: abandon, query: query, get: get, load: load, viewFor: viewFor, createForTable: createForTable,
+    act: act, botTurn: botTurn, hint: hint, abandon: abandon, query: query, get: get, load: load, viewFor: viewFor, createForTable: createForTable,
     followups: followups, followupsQuietly: followupsQuietly, isPlayer: isPlayer,
   };
 })();

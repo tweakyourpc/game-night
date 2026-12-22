@@ -29,3 +29,10 @@ The runtime now includes local Wordwright rack sorting, resignation and clearer 
 Remaining Crabbles/Scrabble references identify the supplied rules source, historical design record, excluded-image fingerprints, or artwork provenance. The current public game name is Wordwright. `docs/PLAN.md` preserves superseded proposals and is excluded from the installation archive. Synthetic players, emails, tokens and game state in source tests and the local harness are development fixtures, not installation data; tests, harness, private clasp bindings and local verification captures are excluded from the ZIP.
 
 Automatic Meet creation, replay-file import UI, WebCodecs export, timed session expiry, automatic game archival and cross-instance data migration are not implemented. See [README limitations](../README.md#limits), [replay format](replay-format.md), and [identity](identity.md). Custom board attribution remains unresolved as described in [licences](licenses.md).
+
+## Eleven games, computer opponents and new themes (2026-12-21)
+
+- `npm test` passed, including chess move counts against published perft values, legal play by every computer opponent at every level, and Hard beating weaker play from both seats.
+- `tools/browser-checks.mjs` passed on the packaged bundle in headless Chrome for all eleven games: instructions, starting a table, a stale poll, four themes at 1280px and 390px, square board squares, and replay download. `tools/bot-browser-check.mjs` passed too.
+- Separate headless Chrome sessions played each game except Wordwright against the computer with real clicks, and checked dragging, keyboard play in three games, touch, reduced motion, a refused move, hints, Play again, and two people placing Sea Battle fleets at the same time.
+- Not tested: a real Apps Script deployment, including how long Hard takes to answer there; Safari, Firefox and physical phones; screen readers; recording a video of the new games.

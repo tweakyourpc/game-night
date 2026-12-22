@@ -2,10 +2,18 @@
 
 ## Unreleased
 
+- Add five games: Chess (full rules, promotion choice, threefold repetition and fifty-move draws), Reversi, Mancala, Sea Battle and Crazy Eights.
+- Add Ultimate Tic-tac-toe as a table option.
+- Add computer opponents at three levels for every game, one to three of them where a game seats more than two, and a Hint button on your own turn. Computer tables may now change game and level.
+- Show your own move at once and confirm it with the server; a refused move goes back where it was.
+- Rebuild the lobby around choosing a game, fold table settings away during play, and end games with a result card and one-tap Play again.
+- Redraw the boards: falling discs behind a real grid, drag and drop for Chess and Checkers, drawn X and O, lines in player colors, a Fivefold scorecard that fits one screen.
+- Add the Card Room and Midnight Arcade themes. Add arrow-key movement on the square boards, and keep Tab inside open dialogs.
+- Tables can take turns at who goes first; this is the new default for Four in a Row, Checkers and Tic-tac-toe.
 - Added Tic-tac-toe, including server rules, SVG-friendly browser UI, help text, and tests.
 - Add Play vs Computer for a private, dictionary-checked Wordwright match with a human first move.
 - Add a bounded Wordwright computer search, server-authorized and idempotent bot turns, automatic turn requests after refresh, and computer names in tables, scores and replays.
-- Keep computer seats separate from members and sessions; restrict computer tables to Wordwright rematches.
+- Keep computer seats separate from members and sessions.
 - Fix Wordwright showing "The board changed, so your tiles went back to your rack" after your own successful play: the new board can arrive before the play's response.
 - Add focused bot tests and a packaged browser check for desktop, phone and reconnect behavior. A cold turn benchmark on a real Apps Script test deployment remains a release gate.
 

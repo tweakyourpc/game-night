@@ -39,7 +39,7 @@ function standardChecks(spec) {
     assert.equal(r.ok, true, r.error);
     const views = names.map((n) => w.call('match', w.tokens[n], match.id).match);
     views.forEach((v) => assert.equal(v.rev, r.match.rev));
-    const strip = (v) => { const o = Object.assign({}, v); if (spec.secret) delete o[spec.secretKey]; return o; };
+    const strip = (v) => { const o = Object.assign({}, v); if (spec.secretKey) delete o[spec.secretKey]; return o; };
     assert.equal(JSON.stringify(strip(views[0].view)), JSON.stringify(strip(views[1].view)), 'public parts agree');
     // a polling session sees the change through sync too
     const s = w.call('sync', w.tokens[names[1]], { match: { id: match.id, rev: m.rev } });

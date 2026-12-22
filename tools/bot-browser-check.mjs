@@ -15,7 +15,8 @@ try {
   const token = (await rpc('join', 'maple owl', {memberId:ann.id,pin:'1234'})).token;
   await page.evaluate(t => GNC.session.set(t), token);
   await page.reload();
-  await page.getByRole('button', {name:'Play vs Computer'}).click();
+  await page.getByRole('button', {name:'Play Wordwright against the computer'}).click();
+  await page.getByRole('button', {name:'Start playing'}).click();
   await page.waitForFunction(() => GNC.app.match && GNC.app.match.players.some(p => p.bot));
   const matchId = await page.evaluate(() => GNC.app.match.id);
   assert.equal(await page.evaluate(() => GNC.app.table.options.game.dictionary), true);

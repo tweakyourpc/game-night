@@ -93,7 +93,7 @@ GNC.confirm = function (title, body, okLabel, cancelLabel) {
       if (prev && prev.focus) prev.focus();
       resolve(v);
     };
-    var onKey = function (e) { if (e.key === 'Escape') { e.preventDefault(); done(false); } };
+    var onKey = function (e) { if (e.key === 'Escape') { e.preventDefault(); done(false); } else GNC.trap(wrap, e); };
     var ok = GNC.el('button', { class: 'gn-btn', onclick: function () { done(true); } }, okLabel || 'OK');
     var wrap = GNC.el('div', { class: 'gn-modal-wrap' },
       GNC.el('div', { class: 'gn-modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'gn-modal-title' },
@@ -122,6 +122,126 @@ GNC.copyText = function (text) {
     document.body.removeChild(ta);
     return ok;
   }
+};
+
+/** A game's own styles, added to the page once. */
+GNC.css = function (id, text) {
+  if (document.getElementById(id)) return;
+  var st = document.createElement('style'); st.id = id; st.textContent = text; document.head.appendChild(st);
+};
+
+GNC.calm = function () { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); };
+
+/**
+ * The player plates above a board. list = [{id, turn, score, note, chip}]; score, note
+ * and chip (an element that replaces the seat symbol) are optional.
+ */
+GNC.plates = function (bar, api, list) {
+  GNC.clear(bar);
+  list.forEach(function (x) {
+    var p = api.player(x.id) || { color: '#888', text: '#fff', symbol: '?', name: '?' };
+    bar.appendChild(GNC.el('span', { class: 'gn-score' + (x.turn ? ' gn-turn' : ''), role: 'listitem' },
+      x.chip || GNC.el('span', { class: 'gn-seat-chip', style: { background: p.color, color: p.text }, 'aria-hidden': 'true' }, p.symbol),
+      GNC.el('span', { class: 'gn-score-name' }, p.name, x.turn ? GNC.el('span', { class: 'gn-sr' }, ', to move') : null),
+      x.note ? GNC.el('small', null, x.note) : null,
+      x.score !== undefined && x.score !== null ? GNC.el('b', null, String(x.score)) : null));
+  });
+};
+
+/**
+ * Should the board show the last move happening? Yes for a draft (this player's own move,
+ * shown before the server answers) and for a newer state that has not been shown yet.
+ */
+GNC.arriving = function (shown, match, info) {
+  info = info || {};
+  return info.reason === 'draft' || !!(shown && !info.settled && match.rev > shown.rev);
+};
+
+/**
+ * A board of square buttons that stay in place while their contents change, so focus and
+ * animations survive every update. One Tab stop; arrow keys move between squares.
+ *   pick(i, event)  a square was clicked, tapped or activated (i counts from top left)
+ *   drag            optional {can(i), start(i), drop(from, to)}: pieces ([data-piece])
+ *                   may also be dragged
+ */
+GNC.grid = function (cols, rows, cls, pick, drag) {
+  var node = GNC.el('div', { class: cls, role: 'group' }), cells = [], held = null;
+  node.style.gridTemplate = 'repeat(' + rows + ', minmax(0, 1fr)) / repeat(' + cols + ', minmax(0, 1fr))';      // equal squares, empty or not
+  for (var i = 0; i < cols * rows; i++) {
+    var b = GNC.el('button', { type: 'button', 'data-i': i, tabindex: i ? '-1' : '0' });
+    cells.push(b); node.appendChild(b);
+  }
+  var at = function (t) { var x = t && t.closest && t.closest('[data-i]'); return x && node.contains(x) ? Number(x.getAttribute('data-i')) : -1; };
+  node.addEventListener('click', function (e) { var k = at(e.target); if (k >= 0) pick(k, e); });
+  node.addEventListener('focusin', function (e) { var k = at(e.target); if (k >= 0) cells.forEach(function (c, j) { c.tabIndex = j === k ? 0 : -1; }); });
+  node.addEventListener('keydown', function (e) {
+    var d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key], k = at(e.target);
+    if (!d || k < 0) return;
+    e.preventDefault();
+    if (Math.abs(d) === 1 && Math.floor((k + d) / cols) !== Math.floor(k / cols)) return;
+    if (cells[k + d]) cells[k + d].focus();
+  });
+  if (drag) {
+    var letGo = function () { if (held && held.piece) { held.piece.style.transform = ''; held.piece.classList.remove('gn-dragging'); } held = null; };
+    node.addEventListener('pointerdown', function (e) {
+      var k = at(e.target);
+      if (e.button || k < 0 || !drag.can(k)) return;
+      held = { i: k, x: e.clientX, y: e.clientY, piece: null };
+    });
+    node.addEventListener('pointermove', function (e) {
+      if (!held) return;
+      var dx = e.clientX - held.x, dy = e.clientY - held.y;
+      if (!held.piece) {
+        if (Math.abs(dx) + Math.abs(dy) < 8) return;
+        drag.start(held.i);
+        held.piece = cells[held.i].querySelector('[data-piece]');
+        if (!held.piece) { held = null; return; }
+        node.setPointerCapture(e.pointerId);
+        held.piece.classList.add('gn-dragging');
+      }
+      held.piece.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(1.12)';
+    });
+    node.addEventListener('pointerup', function (e) {
+      if (!held) return;
+      var from = held.i, moved = !!held.piece;
+      letGo();
+      if (moved) drag.drop(from, at(document.elementFromPoint(e.clientX, e.clientY)));
+    });
+    node.addEventListener('pointercancel', letGo);
+  }
+  return { node: node, cells: cells };
+};
+
+/** Mark a square (or any element) as the suggested move for a moment. */
+GNC.point = function (node) {
+  if (!node) return;
+  node.classList.remove('gn-hinted'); void node.offsetWidth; node.classList.add('gn-hinted');
+  setTimeout(function () { node.classList.remove('gn-hinted'); }, 3000);
+};
+
+/** Paper confetti in the given colors; does nothing for people who prefer less motion. */
+GNC.confetti = function (colors) {
+  if (GNC.calm() || document.hidden) return;
+  var box = GNC.el('div', { class: 'gn-confetti', 'aria-hidden': 'true' });
+  for (var i = 0; i < 90; i++) {
+    var s = GNC.el('i');
+    s.style.cssText = 'left:' + (Math.random() * 100) + '%;background:' + colors[i % colors.length] + ';--x:' + (Math.random() * 30 - 15) + 'vw;--r:' +
+      Math.round(Math.random() * 1440 - 720) + 'deg;animation-delay:' + (Math.random() * 0.7) + 's;animation-duration:' + (2.2 + Math.random() * 1.6) + 's;' +
+      (i % 3 ? '' : 'border-radius:50%;') + 'width:' + (6 + Math.random() * 6) + 'px';
+    box.appendChild(s);
+  }
+  document.body.appendChild(box);
+  setTimeout(function () { box.remove(); }, 4800);
+};
+
+/** Keep Tab inside an open dialog. */
+GNC.trap = function (wrap, e) {
+  if (e.key !== 'Tab') return;
+  var f = Array.prototype.filter.call(wrap.querySelectorAll('button, input, select, textarea, summary, a[href]'), function (x) { return !x.disabled && x.offsetParent !== null; });
+  if (!f.length) return;
+  var first = f[0], last = f[f.length - 1], at = document.activeElement;
+  if (!wrap.contains(at) || (e.shiftKey && at === first)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+  else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
 };
 
 // ------------------------------------------------------------------ server calls
@@ -366,6 +486,13 @@ GNC.sound = {
       score: function () { tone(523, 0, 0.12); tone(784, 0.09, 0.18); },
       turn: function () { tone(660, 0, 0.15, 'sine', 0.5); tone(880, 0.12, 0.22, 'sine', 0.45); },
       win: function () { [523, 659, 784, 1047].forEach(function (f, i) { tone(f, i * 0.11, 0.35, null, 0.7); }); },
+      flip: function () { wood ? (knock(0, 1000, 1), knock(0.06, 760, 0.8), knock(0.12, 900, 0.6)) : (tone(990, 0, 0.06, 'sine', 0.35), tone(1320, 0.05, 0.09, 'sine', 0.35)); },
+      stone: function () { wood ? knock(0, 1700 + Math.random() * 500, 0.9) : tone(1500 + Math.random() * 500, 0, 0.06, 'sine', 0.3); },
+      card: function () { knock(0, 2600, 0.7); knock(0.035, 1900, 0.4); },
+      splash: function () { knock(0, 420, 0.7); knock(0.05, 1500, 0.5); knock(0.12, 2300, 0.3); },
+      boom: function () { knock(0, 160, 3); knock(0.05, 110, 3); tone(70, 0, 0.35, 'sine', 0.9); },
+      check: function () { tone(494, 0, 0.12, 'triangle', 0.6); tone(494, 0.14, 0.2, 'triangle', 0.6); },
+      lose: function () { [392, 330, 262].forEach(function (f, i) { tone(f, i * 0.16, 0.32, 'sine', 0.45); }); },
       bad: function () { tone(220, 0, 0.18, 'square', 0.25); },
     };
     try { (sounds[name] || sounds.click)(); } catch (e) { /* sound is optional */ }

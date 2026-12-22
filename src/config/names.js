@@ -7,11 +7,17 @@ var GN = typeof GN !== 'undefined' ? GN : {};
 GN.NAMES = {
   platform: 'Game Night',
   games: {
+    // this is also the order on the lobby shelf
     wordwright: 'Wordwright',
+    chess: 'Chess',
+    eights: 'Crazy Eights',
+    seabattle: 'Sea Battle',
     fourinarow: 'Four in a Row',
-    dots: 'Dots and Boxes',
     checkers: 'Checkers',
+    reversi: 'Reversi',
+    mancala: 'Mancala',
     fivefold: 'Fivefold',          // the five-dice scorecard game; rename freely
+    dots: 'Dots and Boxes',
     tictactoe: 'Tic-tac-toe',
   },
 };

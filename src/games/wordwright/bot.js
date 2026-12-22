@@ -1,8 +1,13 @@
-/** A bounded, deterministic casual opponent. The rules remain the final judge. */
+/**
+ * A bounded, deterministic opponent. It finds legal plays the same way at every level;
+ * the level decides how good a play it is content with. The rules remain the final judge.
+ */
 var GN = typeof GN !== 'undefined' ? GN : {};
 GN.bots = GN.bots || {};
 
 GN.bots.wordwright = {
+  force: { dictionary: true },       // without a word list it would have nothing to play
+
   choose: function (state, player, ctx) {
     var dict = null;
     try { dict = ctx.services && ctx.services.dict && ctx.services.dict(); } catch (e) { dict = null; }
@@ -11,6 +16,7 @@ GN.bots.wordwright = {
     }
     var W = GN.wordwright, board = state.board, rack = state.racks[player];
     var start = Date.now(), nodes = 0, stopped = false, best = null;
+    var content = { easy: 12, normal: 24, hard: Infinity }[GN.level(ctx.level)], modest = null;
     var occupied = [], counts = {}, rackCounts = {};
     for (var r = 0; r < W.SIZE; r++) for (var c = 0; c < W.SIZE; c++) {
       if (board[r][c]) {
@@ -39,7 +45,9 @@ GN.bots.wordwright = {
       }
       if (!placed.length || placed.length > rack.length) return;
       var score = W.evaluateMove(board, rack, placed, dict);
-      if (score.ok && (!best || score.score > best.score)) best = { score: score.score, placements: placed };
+      if (!score.ok) return;
+      if (score.score <= content) { if (!best || score.score > best.score) best = { score: score.score, placements: placed }; }
+      else if (!modest || score.score < modest.score) modest = { score: score.score, placements: placed };
     }
     dict.forEach(function (entry) {
       if (stopped || !withinLimit()) return;
@@ -66,6 +74,7 @@ GN.bots.wordwright = {
         }
       }
     });
+    best = best || modest;             // nothing modest enough: the smallest play there is
     if (best) return { type: 'play', placements: best.placements };
     return state.bag.length >= W.RACK_SIZE && rack.length ? { type: 'exchange', letters: rack.slice() } : { type: 'pass' };
   },

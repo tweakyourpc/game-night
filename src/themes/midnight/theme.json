@@ -1,0 +1,77 @@
+{
+  "templateVersion": 1,
+  "id": "midnight",
+  "name": "Midnight Arcade",
+  "version": "1.0.0",
+  "description": "Deep indigo and bright enamel, for playing with the lights off.",
+  "colors": {
+    "table": "#17132b",
+    "tableText": "#f1ecff",
+    "tableMuted": "#aaa0d2",
+    "surface": "#f3f0fc",
+    "surfaceAlt": "#e2dcf5",
+    "surfaceText": "#1a1433",
+    "muted": "#5b5380",
+    "line": "rgba(26, 20, 51, 0.24)",
+    "accent": "#6a35c9",
+    "accentText": "#ffffff",
+    "focus": "#5ff0d8",
+    "good": "#0f7262",
+    "warn": "#8a5a00",
+    "bad": "#b3265a",
+    "boardBase": "#2b2350",
+    "boardLine": "#8f7fe0",
+    "boardCell": "#a79be6",
+    "boardDark": "#54459c",
+    "highlight": "#5ff0d8",
+    "players": [
+      "#ff5c8a",
+      "#38c6f4",
+      "#ffc93c",
+      "#8ee04e"
+    ],
+    "playerText": [
+      "#2b0010",
+      "#00202c",
+      "#261b00",
+      "#0f2600"
+    ]
+  },
+  "symbols": [
+    "●",
+    "▲",
+    "■",
+    "◆"
+  ],
+  "typography": {
+    "display": "\"Avenir Next\", \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+    "body": "\"Avenir Next\", \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+    "ui": "system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "numbers": "\"SF Mono\", Menlo, Consolas, \"Roboto Mono\", monospace",
+    "scale": 1
+  },
+  "textures": {
+    "table": "radial-gradient(circle at 15% 10%, rgba(255,92,138,0.16), transparent 40%), radial-gradient(circle at 88% 20%, rgba(56,198,244,0.15), transparent 42%), linear-gradient(180deg, #1f1a3b, #0e0b1d)",
+    "surface": "linear-gradient(180deg, #faf8ff, #ebe6f9)",
+    "board": "radial-gradient(circle at 50% 0%, rgba(143,127,224,0.28), transparent 65%), linear-gradient(160deg, #352b62, #211a40)",
+    "piece": "radial-gradient(circle at 35% 30%, rgba(255,255,255,0.6), rgba(255,255,255,0) 40%), radial-gradient(circle at 50% 55%, rgba(0,0,0,0) 60%, rgba(0,0,0,0.25) 100%)"
+  },
+  "borders": {
+    "radius": "14px",
+    "small": "8px",
+    "width": "1px",
+    "frame": "0 0 0 2px #8f7fe0, 0 0 26px rgba(143,127,224,0.45), 0 14px 30px rgba(0,0,0,0.55)",
+    "shadow": "0 1px 4px rgba(0,0,0,0.3)"
+  },
+  "controls": {
+    "buttonRadius": "999px",
+    "buttonShadow": "0 1px 2px rgba(0,0,0,0.35)",
+    "buttonFace": "linear-gradient(180deg, #7c46dd, #5a29b0)",
+    "buttonQuiet": "linear-gradient(180deg, #ffffff, #e4def6)"
+  },
+  "sounds": {
+    "palette": "chime",
+    "volume": 0.5
+  },
+  "artwork": {}
+}

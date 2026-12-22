@@ -12,7 +12,7 @@
     lobby: null, lobbyV: null,
     table: null, here: [],
     match: null, matchHere: [], frame: null,
-    botPending: '',
+    botPending: '', draft: null,
     pendingLink: GNC.boot.link || '',
   };
   GNC.app = app;
@@ -105,7 +105,7 @@
       if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
       if (prev && prev.focus) prev.focus();
     };
-    var onKey = function (e) { if (e.key === 'Escape') close(); };
+    var onKey = function (e) { if (e.key === 'Escape') close(); else GNC.trap(wrap, e); };
     var closeBtn = el('button', { class: 'gn-btn gn-quiet', onclick: close }, 'Close');
     var wrap = el('div', { class: 'gn-modal-wrap', onclick: function (e) { if (e.target === wrap) close(); } },
       el('div', { class: 'gn-modal gn-modal-wide', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
@@ -140,7 +140,12 @@
     code,
     el('p', { id: 'gn-code-help', class: 'gn-help' }, 'Ask whoever runs your group for the code.'),
     el('div', { class: 'gn-row gn-end' }, go));
-    root.appendChild(el('main', { class: 'gn-center' }, form));
+    var fan = el('div', { class: 'gn-fan', 'aria-hidden': 'true' });
+    ['checkers', 'eights', 'chess', 'mancala', 'wordwright'].forEach(function (id) {
+      var card = el('div', { class: 'gn-preview' });
+      if (GNC.games[id]) { try { GNC.games[id].preview(card); fan.appendChild(card); } catch (e) { /* decoration */ } }
+    });
+    root.appendChild(el('main', { class: 'gn-center' }, el('div', { class: 'gn-welcome' }, fan, form)));
     code.focus();
   }
 
@@ -266,16 +271,16 @@
     app.table = null; app.match = null;
     try { var lobbyUrl = new URL(window.location.href); lobbyUrl.searchParams.delete('t'); window.history.replaceState(null, '', lobbyUrl); } catch (e) { /* embedded pages may deny history */ }
     clear(root);
-    L.here = region('gn-l-here'); L.mine = region('gn-l-mine'); L.tables = region('gn-l-tables');
+    L.here = region('gn-l-here'); L.tables = region('gn-l-tables');
     L.catalog = region('gn-l-catalog'); L.admin = region('gn-l-admin');
     root.appendChild(topBar(el('h1', { class: 'gn-title' }, app.lobby.group)));
     root.appendChild(el('main', { class: 'gn-lobby' },
-      el('section', { 'aria-labelledby': 'h-here', class: 'gn-panel gn-here-panel' }, el('h2', { id: 'h-here' }, "Who's here"), L.here),
-      el('section', { 'aria-labelledby': 'h-mine', class: 'gn-panel' }, el('h2', { id: 'h-mine' }, 'Your games'), L.mine),
-      el('section', { 'aria-labelledby': 'h-tables', class: 'gn-panel' }, el('h2', { id: 'h-tables' }, 'Tables'), L.tables),
-      el('section', { 'aria-labelledby': 'h-cat', class: 'gn-panel gn-wide' }, el('h2', { id: 'h-cat' }, 'Start a table'), L.catalog),
-      app.lobby.me.role === 'admin' ? el('section', { 'aria-labelledby': 'h-admin', class: 'gn-panel gn-wide' },
-        el('h2', { id: 'h-admin' }, 'Group settings'), L.admin) : null));
+      el('section', { 'aria-labelledby': 'h-tables', class: 'gn-panel' }, el('h2', { id: 'h-tables' }, 'Games on the go'), L.tables),
+      el('section', { 'aria-labelledby': 'h-here', class: 'gn-panel' }, el('h2', { id: 'h-here' }, 'The group'), L.here),
+      el('section', { 'aria-labelledby': 'h-cat', class: 'gn-wide' }, el('h2', { id: 'h-cat', class: 'gn-shelf-title' }, 'Choose a game'), L.catalog),
+      app.lobby.me.role === 'admin' ? el('details', { class: 'gn-panel gn-wide gn-settings', ontoggle: function (e) {
+        if (e.currentTarget.open && !L.admin.firstChild) patch(L.admin, adminPanel);
+      } }, el('summary', null, 'Group settings'), L.admin) : null));
     renderLobbyParts();
     GNC.poller.start();
   }
@@ -283,36 +288,30 @@
   function renderLobbyParts() {
     var lb = app.lobby;
     patch(L.here, function () {
-      var names = lb.members.filter(function (m) { return lb.here.indexOf(m.id) >= 0; });
-      return el('ul', { class: 'gn-chips' }, names.map(function (m) {
-        return el('li', { class: 'gn-chip' }, el('span', { class: 'gn-dot gn-on', 'aria-hidden': 'true' }), m.name);
-      }), names.length ? null : el('li', { class: 'gn-help' }, 'Nobody else right now.'));
-    });
-    patch(L.mine, function () {
-      var mine = lb.matches.filter(function (m) { return m.mine; });
-      var tables = lb.tables.filter(function (t) { return t.seats.some(function (s) { return s.member_id === lb.me.id; }) && t.status === 'open'; });
-      if (!mine.length && !tables.length) return el('p', { class: 'gn-help' }, 'Nothing in progress. Start a table below or join one.');
-      return el('ul', { class: 'gn-list' },
-        mine.map(function (m) {
-          return el('li', null, el('button', { class: 'gn-row-btn', onclick: function () { openTable(m.table_id); } },
-            el('strong', null, gameName(m.game_id)), el('span', null, m.summary || ''), el('span', { class: 'gn-when' }, GNC.when(m.updated))));
-        }),
-        tables.map(function (t) {
-          return el('li', null, el('button', { class: 'gn-row-btn', onclick: function () { openTable(t.id); } },
-            el('strong', null, t.title), el('span', null, t.game_name + ': waiting to start'), el('span', { class: 'gn-when' }, GNC.when(t.updated))));
-        }));
+      var wins = function (m) { return (m.stats && m.stats.wins) || 0; }, played = function (m) { return (m.stats && m.stats.played) || 0; };
+      var people = lb.members.slice().sort(function (x, y) { return wins(y) - wins(x) || played(y) - played(x) || (x.name < y.name ? -1 : 1); });
+      return el('ul', { class: 'gn-people' }, people.map(function (m) {
+        var here = lb.here.indexOf(m.id) >= 0;
+        return el('li', null, el('span', { class: 'gn-dot' + (here ? ' gn-on' : ''), 'aria-hidden': 'true' }),
+          el('span', { class: 'gn-people-name' }, m.name, m.id === lb.me.id ? ' (you)' : '', el('span', { class: 'gn-sr' }, here ? ', here now' : ', away')),
+          el('span', { class: 'gn-when' }, played(m) ? wins(m) + (wins(m) === 1 ? ' win in ' : ' wins in ') + played(m) : 'no games yet'));
+      }));
     });
     patch(L.tables, function () {
-      var list = lb.tables.filter(function (t) { return !t.inviteOnly || t.invited || t.host_id === lb.me.id || t.seats.some(function (s) { return s.member_id === lb.me.id; }); });
-      if (!list.length) return el('p', { class: 'gn-help' }, 'No tables yet.');
+      var seatedAt = function (t) { return t.seats.some(function (s) { return s.member_id === lb.me.id; }); };
+      var list = lb.tables.filter(function (t) { return !t.inviteOnly || t.invited || t.host_id === lb.me.id || seatedAt(t); });
+      if (!list.length) return el('p', { class: 'gn-help' }, 'Nothing in progress. Choose a game below: play the computer now, or open a table for your friends.');
+      list.sort(function (x, y) { return seatedAt(y) - seatedAt(x) || y.updated - x.updated; });
       return el('ul', { class: 'gn-list' }, list.map(function (t) {
-        var seated = t.seats.map(function (s) { return s.name + (s.ready ? ' ✓' : ''); }).join(', ');
-        var state = t.status === 'playing' ? 'playing' : t.seats.length + ' of ' + t.players.max + ' seats';
-        return el('li', null, el('button', { class: 'gn-row-btn', onclick: function () { openTable(t.id); },
-          'aria-label': t.title + ', ' + t.game_name + ', ' + state + ', hosted by ' + t.host },
-        el('strong', null, t.title),
-        el('span', null, t.game_name + ' · ' + state + (t.meet ? ' · video call' : '')),
-        el('span', { class: 'gn-help' }, seated)));
+        var mine = seatedAt(t), match = lb.matches.filter(function (m) { return m.id === t.current_match_id; })[0];
+        var names = t.seats.map(function (s) { return s.name + (t.status === 'open' && s.ready && !s.bot ? ' ✓' : ''); }).join(', ');
+        var state = t.status === 'playing' ? (match && match.summary) || 'playing'
+          : t.seats.length < t.players.max ? t.seats.length + ' of ' + t.players.max + ' seats taken' : 'waiting to start';
+        var verb = mine ? (t.status === 'playing' ? 'Continue' : 'Return') : t.status === 'playing' ? 'Watch' : t.seats.length < t.players.max ? 'Join' : 'Look in';
+        return el('li', null, el('button', { class: 'gn-row-btn', onclick: function () { openTable(t.id); } },
+          el('strong', null, t.game_name, el('span', { class: 'gn-row-title' }, t.title)),
+          el('span', null, names + ' · ' + state + (t.meet ? ' · video call' : '')),
+          el('span', { class: 'gn-row-verb' + (mine ? ' gn-row-mine' : '') }, verb)));
       }));
     });
     patch(L.catalog, function () {
@@ -320,24 +319,19 @@
         var prev = el('div', { class: 'gn-preview', 'aria-hidden': 'true' });
         var mod = GNC.games[g.id];
         if (mod && mod.preview) { try { mod.preview(prev); } catch (e) { /* preview is decoration */ } }
+        var rec = lb.me.stats && lb.me.stats.games && lb.me.stats.games[g.id];
+        var range = g.players.min === g.players.max ? g.players.min + ' players' : g.players.min + ' to ' + g.players.max + ' players';
         return el('article', { class: 'gn-game-card' }, prev,
-          el('h3', null, g.name),
+          el('div', { class: 'gn-game-head' }, el('h3', null, g.name),
+            el('button', { class: 'gn-link', onclick: function () { howToPlay(g.id); }, 'aria-label': 'How to play ' + g.name }, 'How to play')),
+          el('p', { class: 'gn-help' }, range + (g.minutes ? ' · about ' + g.minutes + ' min' : '') +
+            (rec && rec.played ? ' · you’ve won ' + rec.wins + ' of ' + rec.played : '')),
           el('p', null, g.description),
-          el('p', { class: 'gn-help' }, g.players.min === g.players.max ? g.players.min + ' players' : g.players.min + ' to ' + g.players.max + ' players'),
           el('div', { class: 'gn-row' },
-            el('button', { class: 'gn-btn', onclick: function () { newTableDialog(g); } }, 'New table'),
-            g.id === 'wordwright' ? el('button', { class: 'gn-btn gn-quiet', onclick: function (e) {
-              var btn = e.currentTarget;
-              busy(btn, GNC.call('createTable', GNC.session.token(), { gameId: 'wordwright', computer: true,
-                themeId: app.lobby.defaultTheme }, GNC.newActionId())).then(function (res) {
-                if (!res.ok) return showError(res);
-                openTable(res.table.id, res.table);
-              });
-            } }, 'Play vs Computer') : null,
-            el('button', { class: 'gn-btn gn-quiet', onclick: function () { howToPlay(g.id); } }, 'How to play')));
+            g.computer ? el('button', { class: 'gn-btn', onclick: function () { computerDialog(g); }, 'aria-label': 'Play ' + g.name + ' against the computer' }, 'Play computer') : null,
+            el('button', { class: 'gn-btn' + (g.computer ? ' gn-quiet' : ''), onclick: function () { newTableDialog(g); }, 'aria-label': 'Open a ' + g.name + ' table for friends' }, 'Play friends')));
       }));
     });
-    if (L.admin && lb.me.role === 'admin') patch(L.admin, adminPanel);
   }
 
   /** Options form for a game; returns {node, read()}. */
@@ -373,10 +367,45 @@
     return { label: el('label', { for: idPrefix + '-theme' }, 'Look'), node: sel };
   }
 
+  /** Buttons that act as one choice (radio inputs underneath). Returns {node, value()}. */
+  function segmented(name, legend, choices, current) {
+    var node = el('fieldset', { class: 'gn-seg' }, el('legend', null, legend), el('div', null, choices.map(function (c) {
+      return el('label', null, el('input', { type: 'radio', name: name, value: c.value, checked: String(c.value) === String(current) }), el('span', null, c.label));
+    })));
+    return { node: node, value: function () { var x = node.querySelector('input:checked'); return x ? x.value : String(current); } };
+  }
+  var LEVELS = [{ value: 'easy', label: 'Easy' }, { value: 'normal', label: 'Medium' }, { value: 'hard', label: 'Hard' }];
+  function rivals(max) { return [1, 2, 3].slice(0, max).map(function (n) { return { value: n, label: String(n) }; }); }
+
+  /** Options that are fixed against the computer have nothing to ask there. */
+  function soloOptions(g) {
+    var force = (g.computer && g.computer.force) || {};
+    return Object.assign({}, g, { options: (g.options || []).filter(function (o) { return !(o.id in force); }) });
+  }
+
+  function computerDialog(g) {
+    var level = segmented('pc-level', 'How well should the computer play?', LEVELS, GNC.store.get('level') || 'normal');
+    var count = g.computer.max > 1 ? segmented('pc-count', 'Computer opponents', rivals(g.computer.max), 1) : null;
+    var opts = optionsForm(soloOptions(g), {}), theme = themePicker(GNC.store.get('look') || app.lobby.defaultTheme || app.lobby.themes[0].id, 'pc');
+    var actionId = GNC.newActionId();
+    var go = el('button', { class: 'gn-btn gn-go', onclick: function () {
+      GNC.store.set('level', level.value()); GNC.store.set('look', theme.node.value);
+      busy(go, GNC.call('createTable', GNC.session.token(), { gameId: g.id, computer: true, level: level.value(), computers: count ? Number(count.value()) : 1,
+        title: g.name + ' practice', themeId: theme.node.value, options: opts.read() }, actionId)).then(function (res) {
+        if (!res.ok) return showError(res);
+        close();
+        GNC.sound.play('place');
+        openTable(res.table.id, res.table);
+      });
+    } }, 'Start playing');
+    var close = modal(g.name + ' against the computer', el('div', { class: 'gn-form' }, level.node, count && count.node, opts.node, theme.label, theme.node), go);
+    go.focus();
+  }
+
   function newTableDialog(g) {
     var title = el('input', { id: 'nt-title', type: 'text', maxlength: '40', placeholder: app.lobby.me.name + "'s table" });
     var opts = optionsForm(g, {});
-    var theme = themePicker(app.lobby.defaultTheme || app.lobby.themes[0].id, 'nt');
+    var theme = themePicker(GNC.store.get('look') || app.lobby.defaultTheme || app.lobby.themes[0].id, 'nt');
     var auto = el('input', { type: 'checkbox' });
     var invite = el('input', { type: 'checkbox' });
     var actionId = GNC.newActionId();         // the same id on every retry of this dialog
@@ -461,21 +490,22 @@
     destroyFrame();
     app.table = known || null;
     app.match = null;
-    app.botPending = '';
+    app.botPending = ''; app.draft = null;
     clear(root);
     T.head = region('gn-t-head'); T.play = el('div', { id: 'gn-t-play', class: 'gn-play' });
     T.seats = region('gn-t-seats'); T.setup = region('gn-t-setup'); T.invite = region('gn-t-invite');
     T.meet = region('gn-t-meet'); T.history = region('gn-t-history'); T.status = region('gn-t-status');
     root.appendChild(topBar(el('div', { class: 'gn-row' },
       el('button', { class: 'gn-link', onclick: function () { showLobby(); refreshLobby(); } }, '← Lobby'), T.head)));
+    T.inviteBox = el('section', { class: 'gn-panel', 'aria-labelledby': 'h-invite' }, el('h2', { id: 'h-invite' }, 'Invite'), T.invite);
+    T.more = el('details', { class: 'gn-side-more', open: true }, el('summary', null, 'Table settings and earlier games'),
+      el('section', { class: 'gn-panel', 'aria-labelledby': 'h-setup' }, el('h2', { id: 'h-setup' }, 'Game'), T.setup), T.inviteBox, T.meet,
+      el('section', { class: 'gn-panel', 'aria-labelledby': 'h-hist' }, el('h2', { id: 'h-hist' }, 'Earlier games'), T.history));
+    T.settled = false;
     root.appendChild(el('main', { class: 'gn-table' },
       el('div', { class: 'gn-table-main' }, T.status, T.play),
       el('aside', { class: 'gn-table-side' },
-        el('section', { class: 'gn-panel', 'aria-labelledby': 'h-seats' }, el('h2', { id: 'h-seats' }, 'Seats'), T.seats),
-        T.meet,
-        el('section', { class: 'gn-panel', 'aria-labelledby': 'h-setup' }, el('h2', { id: 'h-setup' }, 'Game'), T.setup),
-        el('section', { class: 'gn-panel', 'aria-labelledby': 'h-invite' }, el('h2', { id: 'h-invite' }, 'Invite'), T.invite),
-        el('section', { class: 'gn-panel', 'aria-labelledby': 'h-hist' }, el('h2', { id: 'h-hist' }, 'Earlier games'), T.history))));
+        el('section', { class: 'gn-panel', 'aria-labelledby': 'h-seats' }, el('h2', { id: 'h-seats' }, 'Seats'), T.seats), T.more)));
     var navigation = app.navigation;
     var load = known ? Promise.resolve({ ok: true, table: known }) : GNC.call('table', GNC.session.token(), tableId);
     load.then(function (res) {
@@ -495,6 +525,11 @@
     app.here = t.seats.filter(function (s) { return s.here; }).map(function (s) { return s.member_id; });
     if (t.current_match_id && (!app.match || app.match.id !== t.current_match_id)) loadMatch(t.current_match_id);
     if (!t.current_match_id) renderWaiting(t);
+    var solo = t.seats.some(function (s) { return s.bot; });
+    T.inviteBox.hidden = solo; T.meet.hidden = solo;
+    // while a game is on, everything that is not the game folds away
+    if (!T.settled || !prev || prev.status !== t.status) T.more.open = t.status === 'open' && !solo && !t.current_match_id;
+    T.settled = true;
     if (prev && prev.status === 'open' && t.status === 'playing') { GNC.sound.play('turn'); GNC.announce('The game has started.'); }
     renderTable();
   }
@@ -531,6 +566,7 @@
       return el('div', { class: 'gn-table-title' }, el('h1', { class: 'gn-title' }, t.title),
         el('span', { class: 'gn-sub' }, t.game_name + (t.status === 'playing' ? ' · playing' : '')));
     });
+    var solo = t.seats.some(function (s) { return s.bot; });
     patch(T.seats, function () {
       var mine = t.seats.filter(function (s) { return s.member_id === me.id; })[0];
       var list = el('ol', { class: 'gn-seats' }, t.seats.map(function (s, i) {
@@ -539,13 +575,14 @@
         return el('li', { class: 'gn-seat' + (s.ready ? ' gn-ready' : '') },
           el('span', { class: 'gn-seat-chip', style: { background: st.color, color: st.text }, 'aria-hidden': 'true' }, st.symbol),
           el('span', { class: 'gn-seat-name' }, s.name, s.host ? el('span', { class: 'gn-tag' }, 'host') : null),
-          s.bot ? el('span', { class: 'gn-tag' }, 'computer') : el('span', { class: 'gn-dot' + (here ? ' gn-on' : ''), title: here ? 'here now' : 'away' }),
+          s.bot ? (/^Computer/.test(s.name) ? null : el('span', { class: 'gn-tag' }, 'computer')) : el('span', { class: 'gn-dot' + (here ? ' gn-on' : ''), title: here ? 'here now' : 'away' }),
           s.bot ? null : el('span', { class: 'gn-sr' }, here ? ', here now' : ', away'),
-          t.status === 'open' ? el('span', { class: 'gn-ready-mark' }, s.ready ? '✓ ready' : 'not ready') : null);
+          t.status === 'open' && !solo ? el('span', { class: 'gn-ready-mark' }, s.ready ? '✓ ready' : 'not ready') : null);
       }));
       var g = t.players;
       var actions = el('div', { class: 'gn-row gn-wrap' });
-      if (t.status === 'open') {
+      // against the computer nobody is waited for: the result card's Play again is enough
+      if (t.status === 'open' && !(solo && t.current_match_id)) {
         if (!mine && t.seats.length < g.max) actions.appendChild(el('button', { class: 'gn-btn', onclick: function (e) { tableAct('sit', [], e.currentTarget).then(function (r) { if (r.ok) GNC.sound.play('place'); }); } }, 'Take a seat'));
         if (mine) {
           actions.appendChild(el('button', { class: 'gn-btn' + (mine.ready ? ' gn-quiet' : ''), 'aria-pressed': mine.ready ? 'true' : 'false',
@@ -588,35 +625,41 @@
           el('button', { class: 'gn-btn gn-quiet', onclick: function () { howToPlay(t.game_id); } }, 'How to play'));
       }
       var gameSel = el('select', { id: 'cfg-game', 'data-focus': 'cfg-game' }, app.lobby.catalog.filter(function (c) {
-        return !t.seats.some(function (s) { return s.bot; }) || c.id === 'wordwright';
+        return c.computer || !t.seats.some(function (s) { return s.bot; });
       }).map(function (c) {
         return el('option', { value: c.id, selected: c.id === t.game_id }, c.name);
       }));
-      var opts = optionsForm(g, t.options.game);
-      var computerTable = t.seats.some(function (s) { return s.bot; });
-      if (computerTable) {
-        gameSel.disabled = true;
-        var dictionaryToggle = opts.node.querySelector('#opt-wordwright-dictionary');
-        if (dictionaryToggle) { dictionaryToggle.checked = true; dictionaryToggle.disabled = true; }
-      }
+      var bots = t.seats.filter(function (s) { return s.bot; }).length;
+      var formFor = function (x, now) { return optionsForm(bots ? soloOptions(x) : x, now); };
+      var opts = formFor(g, t.options.game);
+      var level = bots ? segmented('cfg-level', 'Computer plays', LEVELS, t.options.level || 'normal') : null;
+      var countFor = function (x) { return bots && x.computer.max > 1 ? segmented('cfg-count', 'Computer opponents', rivals(x.computer.max), Math.min(bots, x.computer.max)) : null; };
+      var count = countFor(g), countBox = el('div', null, count && count.node);
       var theme = themePicker(t.theme_id, 'cfg');
       var auto = el('input', { type: 'checkbox', checked: !!t.options.autostart });
       var invite = el('input', { type: 'checkbox', checked: !!t.options.inviteOnly });
       var save = el('button', { class: 'gn-btn', onclick: function (e) {
         var spec = { themeId: theme.node.value, autostart: auto.checked, inviteOnly: invite.checked };
-        if (gameSel.value !== t.game_id) spec.gameId = gameSel.value; else spec.options = opts.read();
-        tableAct('configure', [spec], e.currentTarget).then(function (r) { if (r.ok) GNC.toast('Table updated. Everyone needs to be ready again.', 'good'); });
-      } }, 'Save changes');
+        if (gameSel.value !== t.game_id) spec.gameId = gameSel.value;
+        spec.options = opts.read();
+        if (bots) { spec.level = level.value(); spec.computers = count ? Number(count.value()) : 1; GNC.store.set('level', spec.level); }
+        tableAct('configure', [spec], e.currentTarget).then(function (r) {
+          if (!r.ok) return;
+          if (bots) return playAgain();
+          GNC.toast('Table updated. Everyone needs to be ready again.', 'good');
+        });
+      } }, bots ? 'Play with these settings' : 'Save changes');
       gameSel.addEventListener('change', function () {
         var ng = app.lobby.catalog.filter(function (x) { return x.id === gameSel.value; })[0];
-        var fresh = optionsForm(ng, {});
+        var fresh = formFor(ng, {});
         opts.node.replaceWith(fresh.node);
         opts = fresh;
+        count = countFor(ng); clear(countBox); if (count) countBox.appendChild(count.node);
       });
       return el('div', { class: 'gn-form' },
-        el('label', { for: 'cfg-game' }, 'Game'), gameSel, opts.node, theme.label, theme.node,
-        el('label', { class: 'gn-check' }, auto, ' Start automatically when every seat is ready'),
-        computerTable ? el('p', { class: 'gn-help' }, 'Computer games stay private and use the word list.') : el('label', { class: 'gn-check' }, invite, ' Invite only'),
+        el('label', { for: 'cfg-game' }, 'Game'), gameSel, level && level.node, countBox, opts.node, theme.label, theme.node,
+        bots ? null : el('label', { class: 'gn-check' }, auto, ' Start automatically when every seat is ready'),
+        bots ? null : el('label', { class: 'gn-check' }, invite, ' Invite only'),
         el('div', { class: 'gn-row gn-wrap' }, save, el('button', { class: 'gn-btn gn-quiet', onclick: function () { howToPlay(gameSel.value); } }, 'How to play')));
     });
     patch(T.meet, function () { return meetPanel(t); });
@@ -709,23 +752,64 @@
     var t = app.table, m = app.match;
     patch(T.status, function () {
       if (!m) return t.status === 'open' ? el('div', { class: 'gn-banner' }, t.startBlock || 'Ready to start.') : null;
-      if (m.status === 'active') {
-        var mine = m.actors.indexOf(app.lobby.me.id) >= 0;
-        var names = m.players.filter(function (p) { return m.actors.indexOf(p.id) >= 0; }).map(function (p) { return p.name; });
-        var botActor = m.players.some(function (p) { return p.bot && m.actors.indexOf(p.id) >= 0; });
-        var line = botActor ? 'Computer thinking…' : m.spectator ? 'Watching. ' + (names.length ? 'Waiting for ' + names.join(' and ') + '.' : '')
-          : mine ? (m.actors.length > 1 ? 'Your move (others can move too).' : 'Your turn.') : 'Waiting for ' + names.join(' and ') + '.';
-        var end = m.spectator ? null : el('button', { class: 'gn-link', onclick: abandonMatch }, 'Abandon match');
-        return el('div', { class: 'gn-banner' + (mine ? ' gn-banner-go' : '') }, el('span', { role: 'status' }, line), end);
-      }
-      var r = m.result || {};
-      var winners = m.players.filter(function (p) { return (r.winners || []).indexOf(p.id) >= 0; }).map(function (p) { return p.name; });
-      var head = m.status === 'abandoned' ? 'Game ended early.' : winners.length > 1 ? 'Tie: ' + winners.join(' and ') + '.'
-        : winners.length ? winners[0] + ' wins!' : 'Draw.';
-      return el('div', { class: 'gn-banner gn-banner-done' }, el('strong', { role: 'status' }, head),
-        r.scores ? el('span', null, m.players.map(function (p) { return p.name + ' ' + (r.scores[p.id] !== undefined ? r.scores[p.id] : ''); }).join(' · ')) : null,
-        el('button', { class: 'gn-btn gn-quiet', onclick: function () { GNC.replay.open(m.id); } }, 'Watch replay'),
-        t.status === 'open' ? el('span', { class: 'gn-help' }, isHost() ? 'Play again: everyone taps "I\'m ready", then Start. Or change the game.' : 'Tap "I\'m ready" to play again.') : null);
+      if (m.status !== 'active') return resultCard(t, m);
+      var mine = m.actors.indexOf(app.lobby.me.id) >= 0;
+      var names = m.players.filter(function (p) { return m.actors.indexOf(p.id) >= 0; }).map(function (p) { return p.name; });
+      var bots = m.players.filter(function (p) { return p.bot; });
+      var thinking = bots.filter(function (p) { return m.actors.indexOf(p.id) >= 0; })[0];
+      var line = mine ? (m.actors.length > 1 && !thinking ? 'Your move (others can move too).' : 'Your turn.')
+        : thinking ? thinking.name + ' is thinking…' : m.spectator ? 'Watching. ' + (names.length ? 'Waiting for ' + names.join(' and ') + '.' : '') : 'Waiting for ' + names.join(' and ') + '.';
+      var g = app.lobby.catalog.filter(function (x) { return x.id === m.game_id; })[0];
+      var canHint = mine && bots.length && g && g.computer && g.computer.hints && app.frame && app.frame.inst.hint;
+      return el('div', { class: 'gn-banner' + (mine ? ' gn-banner-go' : '') }, el('span', { role: 'status' }, line),
+        el('span', { class: 'gn-banner-tools' },
+          canHint ? el('button', { class: 'gn-link', 'data-focus': 'hint', onclick: function (e) { askHint(e.currentTarget); } }, 'Hint') : null,
+          m.spectator ? null : el('button', { class: 'gn-link', onclick: abandonMatch }, 'Abandon match')));
+    });
+  }
+
+  /** The end of a game: who won and why, the scores, and the next game one tap away. */
+  function resultCard(t, m) {
+    var r = m.result || {}, meId = app.lobby.me.id, won = r.winners || [];
+    var winners = m.players.filter(function (p) { return won.indexOf(p.id) >= 0; }), names = winners.map(function (p) { return p.id === meId ? 'You' : p.name; });
+    var head = m.status === 'abandoned' ? 'Game ended early' : winners.length > 1 ? names.join(' and ') + ' tie'
+      : winners.length ? (names[0] === 'You' ? 'You win!' : names[0] + ' wins!') : 'It’s a draw';
+    var why = m.status === 'abandoned' || !r.reason ? '' : r.reason.charAt(0).toUpperCase() + r.reason.slice(1) + '.';
+    var st = winners.length === 1 ? GNC.seatStyle(m.theme_id, m.players.indexOf(winners[0])) : null;
+    var seat = t.seats.filter(function (s) { return s.member_id === meId; })[0], next = null, note = null;
+    if (t.status === 'open' && seat) {
+      if (seat.ready && isHost() && !t.startBlock) next = el('button', { class: 'gn-btn gn-go', onclick: function (e) { tableAct('start', [], e.currentTarget); } }, 'Start next game');
+      else if (seat.ready) note = 'You’re ready. ' + (t.startBlock || 'Waiting for the host to start.');
+      else next = el('button', { class: 'gn-btn gn-go', onclick: function (e) { playAgain(e.currentTarget); } }, 'Play again');
+    }
+    return el('div', { class: 'gn-result' + (won.indexOf(meId) >= 0 ? ' gn-result-won' : '') },
+      st ? el('span', { class: 'gn-seat-chip gn-result-chip', style: { background: st.color, color: st.text }, 'aria-hidden': 'true' }, st.symbol) : null,
+      el('div', { class: 'gn-result-text' }, el('h2', { role: 'status' }, head), why ? el('p', null, why) : null,
+        r.scores ? el('p', { class: 'gn-result-scores' }, m.players.map(function (p) {
+          return el('span', null, p.name + ' ', el('b', null, String(r.scores[p.id] !== undefined ? r.scores[p.id] : '')));
+        })) : null,
+        note ? el('p', null, note) : null),
+      el('div', { class: 'gn-row gn-wrap' }, next,
+        el('button', { class: 'gn-btn gn-quiet', onclick: function () { GNC.replay.open(m.id); } }, 'Watch replay')));
+  }
+
+  /** Ready up, and start at once when nobody else is being waited for. */
+  function playAgain(btn) {
+    var me = app.table.seats.filter(function (s) { return s.member_id === app.lobby.me.id; })[0];
+    var ready = me && me.ready ? Promise.resolve({ ok: true, table: app.table }) : tableAct('ready', [true], btn);
+    return ready.then(function (r) {
+      if (r.ok && isHost() && app.table.status === 'open' && !app.table.startBlock) return tableAct('start', [], btn);
+      return r;
+    });
+  }
+
+  function askHint(btn) {
+    var m = app.match;
+    busy(btn, GNC.call('hint', GNC.session.token(), m.id)).then(function (res) {
+      if (!res.ok) return showError(res);
+      if (app.match !== m || res.rev !== m.rev || !app.frame) return;
+      app.frame.inst.hint(res.action);
+      GNC.sound.play('click');
     });
   }
 
@@ -755,14 +839,26 @@
     app.frame = null;
   }
 
-  /** Mount the game module once per match; later states go to update(), keeping drafts. */
-  function setMatch(m, reason) {
+  /** How long the board still needs to finish showing the last move, in ms. */
+  function showing() {
+    var f = app.frame && app.frame.inst;
+    return f && f.busy ? Math.max(0, f.busy()) : 0;
+  }
+
+  /**
+   * Mount the game module once per match; later states go to update(), keeping drafts.
+   * settled: this state confirms a move the board has already shown (see act below).
+   */
+  function setMatch(m, reason, settled) {
     if (app.screen !== 'table' || !app.table || app.table.current_match_id !== m.id) return;
     var prev = app.match;
     if (prev && prev.id === m.id && m.rev < prev.rev) return;       // never go backwards
+    // a poll must not overtake a move that is being shown; its own answer is on the way
+    if (reason === 'poll' && prev && prev.id === m.id && (app.draft || app.botPending)) return;
     app.match = m;
     if (!app.frame || app.frame.matchId !== m.id) {
       destroyFrame();
+      app.draft = null;
       clear(T.play);
       var mod = GNC.games[m.game_id];
       if (!mod) { T.play.appendChild(el('p', { class: 'gn-banner' }, 'This page has no board for ' + m.game_id + '. Reload to update.')); return renderStatus(); }
@@ -772,14 +868,20 @@
       app.frame = { matchId: m.id, inst: inst, destroy: function () { if (inst && inst.destroy) inst.destroy(); } };
       inst.update(m, { reason: 'initial', previous: null });
     } else if (!prev || prev.rev !== m.rev || reason === 'stale') {
-      app.frame.inst.update(m, { reason: reason, previous: prev });
+      app.frame.inst.update(m, { reason: reason, previous: prev, settled: !!settled });
       if (m.status === 'active' && prev && prev.actors.indexOf(app.lobby.me.id) < 0 && m.actors.indexOf(app.lobby.me.id) >= 0) {
         GNC.sound.play('turn');
         GNC.announce('Your turn.');
       }
       if (prev && prev.status === 'active' && m.status !== 'active') {
-        var won = (m.result && m.result.winners || []).indexOf(app.lobby.me.id) >= 0;
-        GNC.sound.play(won ? 'win' : 'score');
+        var won = (m.result && m.result.winners) || [], mine = won.indexOf(app.lobby.me.id) >= 0;
+        setTimeout(function () {
+          if (app.match !== m) return;
+          GNC.sound.play(mine ? 'win' : won.length && !m.spectator ? 'lose' : 'score');
+          var c = GNC.themes[m.theme_id].colors;
+          if (mine) GNC.confetti(c.players.concat(c.highlight));
+          if (T.status.getBoundingClientRect().top < 0) T.status.scrollIntoView({ block: 'start', behavior: GNC.calm() ? 'auto' : 'smooth' });
+        }, showing());
       }
     }
     renderStatus();
@@ -788,28 +890,31 @@
 
   function requestBotTurn(m) {
     if (m.status !== 'active' || !m.players.some(function (p) { return p.bot && m.actors.indexOf(p.id) >= 0; })) return;
-    var key = m.id + ':' + m.rev;
+    if (!m.players.some(function (p) { return p.id === app.lobby.me.id; })) return;
+    var key = m.id + ':' + m.rev, asked = Date.now();
     if (app.botPending === key) return;
     app.botPending = key;
+    var done = function () { if (app.botPending === key) app.botPending = ''; };
+    var again = function () { setTimeout(function () { if (app.match && app.match.id === m.id) requestBotTurn(app.match); }, 5000); };
     GNC.call('botTurn', GNC.session.token(), m.id, m.rev).then(function (res) {
-      if (app.botPending === key) app.botPending = '';
-      if (app.screen !== 'table' || !app.match || app.match.id !== m.id) return;
-      if (res.match) setMatch(res.match, res.ok ? 'bot' : 'stale');
-      if (!res.ok && res.code !== 'STALE') {
-        showError(res);
-        if (res.code === 'DICT') setTimeout(function () { if (app.match && app.match.id === m.id) requestBotTurn(app.match); }, 5000);
-      }
-      GNC.poller.now();
-    }).catch(function () {
-      if (app.botPending === key) app.botPending = '';
-      if (app.match && app.match.id === m.id) setTimeout(function () { requestBotTurn(app.match); }, 5000);
-    });
+      // never faster than a person could follow, and never over the last move's animation
+      return GNC.later(Math.max(650 - (Date.now() - asked), showing())).then(function () {
+        done();
+        if (app.screen !== 'table' || !app.match || app.match.id !== m.id) return;
+        if (res.match) setMatch(res.match, res.ok ? 'bot' : 'stale');
+        if (!res.ok && res.code !== 'STALE') {
+          showError(res);
+          if (res.code === 'DICT' || res.code === 'NETWORK') again();
+        }
+        GNC.poller.now();
+      });
+    }).catch(function () { done(); again(); });
   }
 
   function frameApi(m) {
     var players = m.players.map(function (p, i) {
       var st = GNC.seatStyle(m.theme_id, i);
-      return { id: p.id, name: p.name, seat: i, color: st.color, text: st.text, symbol: st.symbol };
+      return { id: p.id, name: p.name, seat: i, bot: !!p.bot, color: st.color, text: st.text, symbol: st.symbol };
     });
     return {
       me: app.lobby.me.id,
@@ -821,17 +926,44 @@
       toast: GNC.toast,
       confirm: GNC.confirm,
       el: GNC.el,
-      /** Send an action. Resolves {ok, match, response, error, code}; the frame is updated first. */
-      act: function (action) {
-        var cur = app.match;
-        return GNC.call('act', GNC.session.token(), cur.id, action, GNC.req(cur.rev)).then(function (res) {
-          if (res.match) setMatch(res.match, res.ok ? 'mine' : 'stale');
-          if (!res.ok) {
-            if (res.code === 'STALE') GNC.toast(res.error, 'info');
-            else { GNC.toast(res.error || 'That move is not allowed.', 'bad'); GNC.sound.play('bad'); }
-          }
-          GNC.poller.now();
-          return res;
+      /**
+       * Send an action. Resolves {ok, match, response, error, code}; the frame is updated
+       * first. opts:
+       *   draft   the view this move leads to. The board shows it at once (update reason
+       *           'draft'); the server's answer then arrives as settled, or the board goes
+       *           back to the last true position (reason 'revert' or 'stale').
+       *   hold    ms the draft's animation needs before the answer may replace it
+       *   retry   function (match) -> true to send again when someone else moved first
+       *           (only for moves that cannot conflict)
+       */
+      act: function (action, opts) {
+        opts = opts || {};
+        var id = app.match.id, sent = Date.now(), draft = null;
+        if (opts.draft) {
+          draft = app.draft = { id: id };
+          app.frame.inst.update(Object.assign({}, app.match, { view: opts.draft, actors: [] }), { reason: 'draft', previous: app.match });
+        }
+        var current = function () { return app.match && app.match.id === id && app.frame; };
+        var send = function (tries) {
+          return GNC.call('act', GNC.session.token(), id, action, GNC.req(app.match.rev)).then(function (res) {
+            if (res.code !== 'STALE' || !opts.retry || tries > 3 || !current() || !opts.retry(res.match)) return res;
+            setMatch(res.match, 'stale');
+            return send(tries + 1);
+          });
+        };
+        return send(0).then(function (res) {
+          return GNC.later(draft ? Math.max(0, (opts.hold || 0) - (Date.now() - sent)) : 0).then(function () {
+            if (draft && app.draft === draft) app.draft = null;
+            if (!current()) return res;
+            if (res.match) setMatch(res.match, res.ok ? 'mine' : 'stale', !!draft && res.ok);
+            else if (draft) app.frame.inst.update(app.match, { reason: 'revert', previous: app.match });
+            if (!res.ok) {
+              if (res.code === 'STALE') GNC.toast(res.error, 'info');
+              else { GNC.toast(res.error || 'That move is not allowed.', 'bad'); GNC.sound.play('bad'); }
+            }
+            GNC.poller.now();
+            return res;
+          });
         });
       },
       query: function (q) { return GNC.call('query', GNC.session.token(), app.match.id, q); },
