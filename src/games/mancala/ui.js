@@ -5,7 +5,12 @@
 (function () {
   var BEADS = ['#d8503f', '#2f8fc4', '#e7b53a', '#4aa36a', '#9a63c7', '#e9e1d2'];
   var CSS = [
-    '.mc { display: grid; gap: 12px; justify-items: center; }',
+    '.mc-coach { width: min(100%, 680px); font-family: var(--gn-font-ui); }',
+    '.mc-coach .gn-row { justify-content: center; } .mc-coach label { min-height: 44px; cursor: pointer; }',
+    '.mc-notes:not(:empty) { padding: 4px 16px; background: var(--gn-surface); color: var(--gn-surface-text); border-radius: var(--gn-radius); overflow-wrap: anywhere; }',
+    '.mc-notes p { margin: 10px 0; } .mc-notes p + p { border-top: 1px solid var(--gn-line); padding-top: 10px; }',
+    '.mc-pit[data-number]::before { content: attr(data-number); position: absolute; left: 0; top: -4px; z-index: 1; color: #20201b; background: #fff4cf; font: bold 12px/18px var(--gn-font-ui); width: 18px; border-radius: 50%; }',
+    '.mc { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: center; }',
     '.mc-board { width: min(100%, 860px); padding: clamp(8px, 2vw, 18px); display: grid; grid-template-columns: 1.15fr repeat(6, 1fr) 1.15fr; grid-template-rows: 1fr 1fr; gap: clamp(4px, 1.1vw, 12px); }',
     '.mc-pit { position: relative; border: 0; padding: 0; margin: 0; min-width: 0; aspect-ratio: 3 / 4; border-radius: 46%; color: #fff; font: inherit;',
     '  background: radial-gradient(ellipse at 50% 38%, rgba(0,0,0,.36), rgba(0,0,0,.6)); box-shadow: inset 0 6px 12px rgba(0,0,0,.6), 0 1px 0 rgba(255,255,255,.22); touch-action: manipulation; }',
@@ -41,6 +46,131 @@
     el.innerHTML = h + '</svg>';
   }
 
+  function stones(n) { return n + (n === 1 ? ' stone' : ' stones'); }
+
+  // Number both rows from the viewer's left, just like the accessible pit labels.
+  function explain(v, api) {
+    var l = v.last, own = l.player === api.me, p = api.player(l.player);
+    var who = own ? 'You' : p.bot ? 'The computer' : p.name;
+    var home = 7 * l.seat + 6, end = l.path[l.path.length - 1];
+    var store = own ? 'your store on the right' : p.bot ? 'the computer’s store on the left' : 'the store on the left';
+    var gained = l.path.filter(function (x) { return x === home; }).length;
+    var lines = [who + ' sowed ' + stones(l.stones) + ' from ' + (own ? 'bottom pit ' : 'top pit ') + (own ? l.pit + 1 : 6 - l.pit) + '.'];
+    if (l.capture) {
+      lines.push('The last stone landed in an empty pit on the same side. It took ' + stones(l.capture.stones - 1) +
+        ' from the opposite pit. All ' + l.capture.stones + ' went into ' + store + '.');
+    } else if (l.again) {
+      lines.push('The last stone landed in ' + store + ', so ' + (own ? 'you go again.' : p.bot ? 'the computer goes again.' : p.name + ' goes again.'));
+    } else if (gained) {
+      lines.push((gained === 1 ? 'One stone is' : stones(gained) + ' are') + ' safe in ' + store + '.');
+    }
+    if (l.path.some(function (x, i) { return i && (l.path[i - 1] + 1) % 14 !== x; }))
+      lines.push('Sowing skips the opposing store.');
+    if (v.status === 'finished') {
+      var swept = l.swept.reduce(function (n, pair) { return n + pair[1]; }, 0);
+      lines.push('One row is empty, so play ends.' + (swept ? ' The remaining ' + stones(swept) + ' went to ' +
+        (Math.floor(l.swept[0][0] / 7) === v.players.indexOf(api.me) ? 'your store.' : 'the opposing store.') : ''));
+    } else if (!l.again && !l.capture) {
+      if (Math.floor(end / 7) !== l.seat) lines.push('The last stone landed across the board, so the turn passes.');
+      else if (v.pits[end] === 1) lines.push('The opposite pit was empty, so there was no capture. The turn passes.');
+      else lines.push('The last pit already held stones, so there was no capture. The turn passes.');
+    }
+    if (p.bot) {
+      if (l.reason === 'only') lines.push('This was its only nonempty pit.');
+      else if (l.reason === 'random') lines.push('On Easy, the computer sometimes picks at random. It did this time.');
+      else if (l.depth) {
+        var look = l.depth === 1 ? 'It compared the immediate results' : 'It looked up to ' + l.depth + ' moves ahead';
+        lines.push(look + ' for the best lead in stored stones.' + (l.reason === 'close' ? ' It picked a move close to its best.' : ''));
+      }
+    }
+    return lines.join(' ');
+  }
+
+  function coach(api, spots) {
+    var el = api.el, synth = window.speechSynthesis;
+    var supported = !!(synth && window.SpeechSynthesisUtterance);
+    var novice = el('input', { type: 'checkbox' }), voice = el('input', { type: 'checkbox', disabled: !supported });
+    var transcript = el('div', { class: 'mc-notes', 'aria-live': 'polite', 'aria-relevant': 'additions' });
+    var speak = el('label', { class: 'gn-check', hidden: true }, voice, supported ? 'Read aloud' : 'Speech unavailable');
+    var repeat = el('button', { class: 'gn-link', hidden: true, onclick: function () { stop(); say(latest()); } }, 'Repeat');
+    var node = el('div', { class: 'mc-coach', hidden: true },
+      el('div', { class: 'gn-row gn-wrap' }, el('label', { class: 'gn-check' }, novice, 'Novice mode'), speak, repeat), transcript);
+    var intro = 'Pick a bottom pit. Drop one stone in each spot toward your store on the right. Finish there to play again.';
+    var history = [], seen = -1, speaking = null, timer, release, queue = [];
+    function latest() { return history.length ? history[history.length - 1] : intro; }
+    function finishReading() {
+      clearTimeout(timer);
+      speaking = null;
+      if (queue.length) return readNext();
+      if (release) { release(); release = null; }
+    }
+    function stop() {
+      if (!speaking) return;
+      queue = [];
+      finishReading();
+      synth.cancel();
+    }
+    function failed() {
+      queue = [];
+      stop();
+      repeat.hidden = true;
+      voice.checked = false;
+      api.toast('Speech is unavailable. You can still read each move below the board.', 'info');
+    }
+    function say(text) {
+      if (!voice.checked || !novice.checked) return;
+      // Keep individual utterances short for mobile voices. Never cut off the previous turn.
+      queue.push.apply(queue, text.match(/[^.]+\.?/g).map(function (sentence) { return sentence.trim(); }).filter(Boolean));
+      if (!speaking) readNext();
+    }
+    function readNext() {
+      try {
+        var u = new SpeechSynthesisUtterance(queue.shift());
+        u.lang = 'en-US';
+        u.onend = function () { if (speaking === u) finishReading(); };
+        u.onerror = function () { if (speaking === u) failed(); };
+        speaking = u;
+        timer = setTimeout(failed, 15000);
+        synth.speak(u);
+      } catch { failed(); }
+    }
+    function show(text) {
+      if (!novice.checked) return;
+      if (transcript.firstChild && transcript.firstChild.textContent === intro) GNC.clear(transcript);
+      while (transcript.children.length >= 3) transcript.firstChild.remove();
+      transcript.appendChild(el('p', null, text));
+    }
+    novice.onchange = function () {
+      stop();
+      speak.hidden = !novice.checked;
+      voice.checked = false;
+      repeat.hidden = true;
+      spots.forEach(function (pit, i) {
+        if (i === 6 || i === 13) return;
+        if (novice.checked) pit.dataset.number = i < 6 ? i + 1 : 13 - i;
+        else delete pit.dataset.number;
+      });
+      GNC.clear(transcript);
+      (history.length ? history : [intro]).forEach(show);
+    };
+    voice.onchange = function () { stop(); repeat.hidden = !voice.checked; say(latest()); };
+    return {
+      node: node, stop: stop,
+      update: function (v, info) {
+        if (!api.me || v.players.indexOf(api.me) < 0 || info.reason === 'draft' || info.reason === 'revert') return;
+        node.hidden = false;
+        if (!v.last || v.moveCount <= seen) return;
+        seen = v.moveCount;
+        var text = explain(v, api);
+        history.push(text);
+        if (history.length > 3) history.shift();
+        show(text);
+        say(text);
+      },
+      wait: function () { if (speaking) return new Promise(function (resolve) { release = resolve; }); },
+    };
+  }
+
   function mount(host, api) {
     GNC.css('mc-css', CSS);
     var el = api.el, m = null, v = null, sending = false, timers = [], until = 0, shown = [];
@@ -58,7 +188,8 @@
       spots.push(pit);
     })(k);
     [13, 12, 11, 10, 9, 8, 7, 6, 0, 1, 2, 3, 4, 5].forEach(function (p) { board.appendChild(spots[p]); });
-    host.appendChild(el('div', { class: 'mc' }, bar, board, help));
+    var guide = coach(api, spots);
+    host.appendChild(el('div', { class: 'mc' }, bar, board, help, guide.node));
 
     function seat() { return v.players.indexOf(api.me) === 1 ? 1 : 0; }
     function real(place) { return (place + 7 * seat()) % 14; }
@@ -148,12 +279,14 @@
         finish();
         if (arriving) sowing(before, v.last, v.pits); else setAll(v.pits);
         render();
+        guide.update(v, info || {});
         if (arriving && v.last.player !== api.me) api.announce(who(v.last.player).name + ' sowed ' + v.last.stones + ' from pit ' + (v.last.pit + 1) +
           (v.last.capture ? ' and captured ' + v.last.capture.stones : '') + (v.last.again ? ', and goes again' : '') + '.');
       },
       busy: function () { return until - Date.now(); },
       hint: function (a) { GNC.point(spots[a.pit]); api.announce('Try pit ' + (a.pit + 1) + '.'); },
-      destroy: finish,
+      waitForCoach: guide.wait,
+      destroy: function () { finish(); guide.stop(); },
     };
   }
 

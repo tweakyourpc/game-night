@@ -13,6 +13,9 @@ GN.NAMES = {
     wordwright: 'Wordwright',
     chess: 'Chess',
     eights: 'Crazy Eights',
+    ginrummy: 'Gin Rummy',
+    gofish: 'Go Fish',
+    war: 'War',
     seabattle: 'Sea Battle',
     fleetwood: 'Fleetwood',
     fourinarow: 'Four in a Row',
@@ -244,6 +247,49 @@ GN.assets = {
     var data = null;
     try { data = GN.deps.asset ? GN.deps.asset(GN.assets.fileName(gameId, name)) : null; } catch (e) { data = null; }
     return { ok: true, game: gameId, name: name, data: data || null };
+  },
+};
+
+
+// ---- src/platform/cards.js
+/** Standard pack. Ranks and suits are the same two-character codes as Crazy Eights. */
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.cards = {
+  ranks: 'A23456789TJQK',
+  deck: function () {
+    var cards = [];
+    'SHCD'.split('').forEach(function (s) {
+      GN.cards.ranks.split('').forEach(function (r) { cards.push(r + s); });
+    });
+    return cards;
+  },
+  deal: function (ctx, size) {
+    var stock = GN.util.shuffle(GN.cards.deck(), ctx.rng), hands = {};
+    ctx.players.forEach(function (p) { hands[p] = stock.splice(0, size); });
+    return { players: ctx.players.slice(), hands: hands, stock: stock, turn: GN.util.firstSeat(ctx, 'alternate'),
+      status: 'active', plies: 0, last: null, winners: [] };
+  },
+  actors: function (s) { return s.status === 'active' ? [s.players[s.turn]] : []; },
+  view: function (s) {
+    var counts = {};
+    s.players.forEach(function (p) { counts[p] = s.hands[p].length; });
+    return { players: s.players, counts: counts, stock: s.stock.length, current: GN.cards.actors(s)[0] || null,
+      status: s.status, last: s.last, winners: s.winners, moveCount: s.plies };
+  },
+  commit: function (s, last, scores, reason) {
+    s.plies++;
+    s.last = last;
+    var out = { ok: true, state: s, events: [{ type: last.type, public: last }] };
+    if (scores) {
+      var best = Math.max.apply(null, s.players.map(function (p) { return scores[p]; }));
+      s.status = 'finished';
+      s.winners = s.players.filter(function (p) { return scores[p] === best; });
+      out.result = { status: 'finished', winners: s.winners, scores: scores, adjustments: [], reason: reason };
+    }
+    return out;
+  },
+  summary: function (players, scores, unit) {
+    return players.map(function (p) { return p.name + ' ' + scores[p.id]; }).join(' · ') + ' ' + unit;
   },
 };
 
@@ -1428,8 +1474,12 @@ GN.search = (function () {
   function best(spec, limits) {
     var rng = limits.rng || Math.random;
     var root = spec.moves(spec.state);
-    if (root.length < 2) return root[0] || null;
-    if (limits.blunder && rng() < limits.blunder) return root[Math.floor(rng() * root.length)];
+    function choice(move, reason, depth) {
+      if (limits.report) limits.report(reason, depth);
+      return move;
+    }
+    if (root.length < 2) return choice(root.length ? root[0] : null, 'only', 0);
+    if (limits.blunder && rng() < limits.blunder) return choice(root[Math.floor(rng() * root.length)], 'random', 0);
     root = GN.util.shuffle(root.slice(), rng);             // equal moves are not always the same move
     var maxNodes = limits.nodes || 20000, until = Date.now() + (limits.ms || 1500), nodes = 0;
 
@@ -1448,7 +1498,7 @@ GN.search = (function () {
       return out;
     }
 
-    var ranked = root.map(function (m) { return { move: m, v: 0 }; });
+    var depth = 0, ranked = root.map(function (m) { return { move: m, v: 0 }; });
     for (var d = 0; d < (limits.depth || 1); d++) {
       var pass = [], top = -Infinity;
       try {
@@ -1462,14 +1512,16 @@ GN.search = (function () {
         if (e !== STOP) throw e;
         break;                                             // keep the last finished depth
       }
+      depth = d + 1;
       ranked = pass.sort(function (x, y) { return y.v - x.v; });
       if (ranked[0].v > 90000) break;                      // a forced win needs no deeper look
     }
     if (limits.slack) {
       var near = ranked.filter(function (r) { return r.v >= ranked[0].v - limits.slack; });
-      return near[Math.floor(rng() * near.length)].move;
+      var selected = near[Math.floor(rng() * near.length)];
+      return choice(selected.move, selected.v === ranked[0].v ? 'best' : 'close', depth);
     }
-    return ranked[0].move;
+    return choice(ranked[0].move, 'best', depth);
   }
 
   return { best: best };
@@ -2964,13 +3016,8 @@ var GN = typeof GN !== 'undefined' ? GN : {};
 GN.games = GN.games || {};
 
 GN.eights = (function () {
-  var RANKS = 'A23456789TJQK', SUITS = 'SHCD';
-
-  function deck() {
-    var d = [];
-    SUITS.split('').forEach(function (s) { RANKS.split('').forEach(function (r) { d.push(r + s); }); });
-    return d;
-  }
+  var SUITS = 'SHCD';
+  function deck() { return GN.cards.deck(); }
   function points(card) { var r = card[0]; return r === '8' ? 50 : r === 'A' ? 1 : 'TJQK'.indexOf(r) >= 0 ? 10 : Number(r); }
   function total(hand) { return hand.reduce(function (a, c) { return a + points(c); }, 0); }
   function top(s) { return s.pile[s.pile.length - 1]; }
@@ -3683,6 +3730,295 @@ GN.bots.fourinarow = (function () {
 })();
 
 
+// ---- src/games/ginrummy/rules.js
+/** Two-player gin. The server finds the lowest deadwood, including legal layoffs. */
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.games = GN.games || {};
+
+GN.gin = (function () {
+  function rank(c) { return GN.cards.ranks.indexOf(c[0]); }
+  function value(c) { return Math.min(10, rank(c) + 1); }
+
+  // Index every candidate by the cards it consumes. A run can be split to free a
+  // card for a set. Each end of an exposed run can take a chain of layoffs.
+  function solver(hand, exposed) {
+    var groups = hand.map(function () { return []; });
+    function add(cards, layoff) {
+      var mask = 0;
+      cards.forEach(function (c) { mask |= 1 << hand.indexOf(c); });
+      cards.forEach(function (c) { groups[hand.indexOf(c)].push({ mask: mask, cards: cards, layoff: layoff }); });
+    }
+    GN.cards.ranks.split('').forEach(function (r) {
+      var set = hand.filter(function (c) { return c[0] === r; });
+      if (set.length >= 3) add(set);
+      if (set.length === 4) set.forEach(function (omit) { add(set.filter(function (c) { return c !== omit; })); });
+    });
+    function extend(c, step, layoff) {
+      var run = layoff ? [] : [c];
+      for (var i = rank(c) + step; i >= 0 && i < 13; i += step) {
+        var next = GN.cards.ranks[i] + c[1];
+        if (hand.indexOf(next) < 0) break;
+        run.push(next);
+        if (layoff || run.length >= 3) add(run.slice(), layoff);
+      }
+    }
+    hand.forEach(function (c) { extend(c, 1, false); });
+    (exposed || []).forEach(function (meld) {
+      if (rank(meld[0]) === rank(meld[1])) {
+        hand.forEach(function (c) { if (rank(c) === rank(meld[0])) add([c], true); });
+      } else {
+        extend(meld[0], -1, true);
+        extend(meld[meld.length - 1], 1, true);
+      }
+    });
+    var memo = { 0: { deadwood: 0, loose: [], melds: [], layoffs: [] } };
+    function solve(mask) {
+      if (memo[mask]) return memo[mask];
+      var i = 0;
+      while (!(mask & (1 << i))) i++;
+      var rest = solve(mask ^ (1 << i));
+      var best = { deadwood: rest.deadwood + value(hand[i]), loose: [hand[i]].concat(rest.loose),
+        melds: rest.melds, layoffs: rest.layoffs };
+      groups[i].forEach(function (g) {
+        if ((mask & g.mask) !== g.mask) return;
+        var tail = solve(mask ^ g.mask);
+        if (tail.deadwood >= best.deadwood) return;
+        best = { deadwood: tail.deadwood, loose: tail.loose,
+          melds: g.layoff ? tail.melds : [g.cards].concat(tail.melds),
+          layoffs: g.layoff ? g.cards.concat(tail.layoffs) : tail.layoffs };
+      });
+      memo[mask] = best;
+      return best;
+    }
+    var all = (1 << hand.length) - 1;
+    return function (omit) { return solve(omit === undefined ? all : all ^ (1 << omit)); };
+  }
+
+  function choices(hand, blocked) {
+    var solve = solver(hand), out = {};
+    hand.forEach(function (c, i) { if (c !== blocked) out[c] = solve(i).deadwood; });
+    return out;
+  }
+  return { solver: solver, choices: choices, value: value };
+})();
+
+GN.games.ginrummy = (function () {
+  var G = GN.gin;
+  function deal(ctx, number, scores) {
+    var s = GN.cards.deal(ctx, 10);
+    s.number = number;
+    s.scores = scores;
+    s.target = ctx.options.target || 0;
+    s.phase = 'offer';
+    s.pile = [s.stock.pop()];
+    s.blocked = null;
+    return s;
+  }
+  function setup(ctx) {
+    var scores = {};
+    ctx.players.forEach(function (p) { scores[p] = 0; });
+    var s = deal(ctx, 1, scores);
+    s.opener = s.turn;
+    return s;
+  }
+  function showdown(s, player, layout, knocked) {
+    var other = s.players[1 - s.turn], gin = knocked && layout.deadwood === 0;
+    var reply = G.solver(s.hands[other], knocked && !gin ? layout.melds : [])();
+    var layouts = {};
+    layouts[player] = layout;
+    layouts[other] = reply;
+    var gap = reply.deadwood - layout.deadwood;
+    var undercut = knocked && !gin && gap <= 0;
+    var winner = !knocked ? null : undercut ? other : player;
+    var points = knocked ? Math.abs(gap) + (gin || undercut ? 25 : 0) : 0;
+    if (winner) s.scores[winner] += points;
+    s.phase = 'between';
+    s.showdown = { layouts: layouts, winner: winner, points: points,
+      reason: !knocked ? 'two cards left in the stock' : gin ? 'gin' : undercut ? 'undercut' : 'knock' };
+  }
+
+  function apply(s, player, a, ctx) {
+    if (s.status !== 'active' || GN.cards.actors(s)[0] !== player) return { ok: false, error: 'Wait for your turn.' };
+    var hand = s.hands[player], last = { type: a.type, player: player };
+    if (s.phase === 'between') {
+      if (a.type !== 'deal') return { ok: false, error: 'Deal the next hand.' };
+      var next = deal(ctx, s.number + 1, s.scores);
+      next.turn = next.opener = 1 - s.opener;
+      next.plies = s.plies;
+      return GN.cards.commit(next, last);
+    }
+    if (a.type === 'pass' && (s.phase === 'offer' || s.phase === 'second')) {
+      s.phase = s.phase === 'offer' ? 'second' : 'stock';
+      s.turn = 1 - s.turn;
+    } else if (a.type === 'draw' && s.phase !== 'discard') {
+      if (a.from === 'pile' && s.phase !== 'stock') {
+        last.card = s.blocked = s.pile.pop();
+        hand.push(last.card);
+      } else if (a.from === 'stock' && (s.phase === 'draw' || s.phase === 'stock')) {
+        hand.push(s.stock.pop());
+      } else return { ok: false, error: 'Choose an available pile.' };
+      s.phase = 'discard';
+    } else if (a.type === 'discard' && s.phase === 'discard') {
+      var at = hand.indexOf(a.card);
+      if (at < 0 || a.card === s.blocked) return { ok: false, error: 'Discard a different card from your hand.' };
+      if (a.knock !== undefined && typeof a.knock !== 'boolean') return { ok: false, error: 'Invalid knock.' };
+      var layout = G.solver(hand)(at);
+      if (a.knock && layout.deadwood > 10) return { ok: false, error: 'You need 10 deadwood or less to knock.' };
+      hand.splice(at, 1);
+      s.pile.push(a.card);
+      s.blocked = null;
+      last.card = a.card;
+      if (a.knock || !layout.deadwood || s.stock.length <= 2) {
+        showdown(s, player, layout, a.knock || !layout.deadwood);
+        last.reason = s.showdown.reason;
+        var done = !s.target || s.players.some(function (p) { return s.scores[p] >= s.target; });
+        return GN.cards.commit(s, last, done ? s.scores : null, s.target ? 'first to ' + s.target : last.reason);
+      }
+      s.phase = 'draw';
+      s.turn = 1 - s.turn;
+    } else return { ok: false, error: 'Choose a move for this stage of the turn.' };
+    return GN.cards.commit(s, last);
+  }
+
+  function view(s, viewer) {
+    var hand = s.hands[viewer], own = hand && !s.showdown ? {
+      cards: hand, layout: G.solver(hand)(), discards: hand.length === 11 ? G.choices(hand, s.blocked) : {},
+    } : null;
+    return Object.assign(GN.cards.view(s), { hand: own, phase: s.phase, number: s.number, scores: s.scores, target: s.target,
+      top: s.pile[s.pile.length - 1] || null, showdown: s.showdown || null });
+  }
+  return {
+    id: 'ginrummy', name: 'Gin Rummy', version: '1.0.0', rulesVersion: 1, minutes: 15,
+    description: 'Build runs and sets in a ten-card hand. Knock with ten points or less left over, or go for gin.',
+    players: { min: 2, max: 2 },
+    options: [{ id: 'target', label: 'Play to', type: 'choice', default: 0,
+      choices: [{ value: 0, label: 'One hand' }, { value: 100, label: '100 points' }] }],
+    setup: setup, actors: function (s) { return GN.cards.actors(s); }, apply: apply, view: view,
+    summary: function (s, players) { return GN.cards.summary(players, s.scores, 'points'); },
+  };
+})();
+
+
+// ---- src/games/ginrummy/bot.js
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.bots = GN.bots || {};
+GN.bots.ginrummy = {
+  choose: function (state, me, ctx) {
+    var v = GN.games.ginrummy.view(state, me), level = GN.level(ctx.level);
+    if (v.phase === 'between') return { type: 'deal' };
+    var hand = v.hand, G = GN.gin;
+    if (v.phase !== 'discard') {
+      if (v.phase === 'stock') return { type: 'draw', from: 'stock' };
+      var possible = G.choices(hand.cards.concat(v.top), v.top);
+      var gain = hand.layout.deadwood - Math.min.apply(null, Object.values(possible));
+      if (gain > 0 && (level !== 'easy' || ctx.rng() < 0.5)) return { type: 'draw', from: 'pile' };
+      return v.phase === 'draw' ? { type: 'draw', from: 'stock' } : { type: 'pass' };
+    }
+    var d = hand.discards, cards = Object.keys(d);
+    function potential(c) {
+      return hand.cards.filter(function (x) {
+        return x !== c && (x[0] === c[0] || (x[1] === c[1] && Math.abs(GN.cards.ranks.indexOf(c[0]) - GN.cards.ranks.indexOf(x[0])) <= 2));
+      }).length;
+    }
+    cards.sort(function (a, b) { return d[a] - d[b] || (level === 'hard' ? potential(a) - potential(b) : 0); });
+    var card = level === 'easy' && d[cards[0]] > 10 ? cards[Math.floor(ctx.rng() * 3)] : cards[0];
+    return { type: 'discard', card: card, knock: d[card] <= 10 };
+  },
+};
+
+
+// ---- src/games/gofish/rules.js
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.games = GN.games || {};
+
+GN.games.gofish = (function () {
+  function ofRank(hand, rank) { return hand.filter(function (c) { return c[0] === rank; }); }
+  function collect(s, p) {
+    var hand = s.hands[p], added = [];
+    GN.cards.ranks.split('').forEach(function (r) {
+      if (ofRank(hand, r).length !== 4) return;
+      s.books[p].push(r);
+      added.push(r);
+      hand = hand.filter(function (c) { return c[0] !== r; });
+    });
+    if (!hand.length && s.stock.length) hand.push(s.stock.pop());
+    s.hands[p] = hand;
+    return added;
+  }
+
+  function setup(ctx) {
+    var s = GN.cards.deal(ctx, ctx.players.length === 2 ? 7 : 5);
+    s.books = {};
+    s.players.forEach(function (p) { s.books[p] = []; collect(s, p); });
+    return s;
+  }
+  function scores(s) {
+    var out = {};
+    s.players.forEach(function (p) { out[p] = s.books[p].length; });
+    return out;
+  }
+
+  function apply(s, player, a) {
+    if (s.status !== 'active' || GN.cards.actors(s)[0] !== player) return { ok: false, error: 'Wait for your turn.' };
+    if (a.type !== 'ask' || s.players.indexOf(a.target) < 0 || player === a.target || !s.hands[a.target].length)
+      return { ok: false, error: 'Choose another player who has cards.' };
+    var hand = s.hands[player];
+    if (!ofRank(hand, a.rank).length) return { ok: false, error: 'Ask for a rank you hold.' };
+    var found = ofRank(s.hands[a.target], a.rank), drawn = null;
+    if (found.length) {
+      s.hands[a.target] = s.hands[a.target].filter(function (c) { return c[0] !== a.rank; });
+      hand.push.apply(hand, found);
+    } else if (s.stock.length) {
+      drawn = s.stock.pop();
+      hand.push(drawn);
+    }
+    var books = collect(s, player);
+    collect(s, a.target);
+    var last = { type: 'ask', player: player, target: a.target, rank: a.rank, received: found.length,
+      fished: !!drawn, lucky: !!drawn && drawn[0] === a.rank, books: books };
+    var done = s.players.every(function (p) { return !s.hands[p].length; });
+    if (!done && (!s.hands[player].length || (!found.length && !last.lucky))) {
+      do { s.turn = (s.turn + 1) % s.players.length; } while (!s.hands[s.players[s.turn]].length);
+    }
+    return GN.cards.commit(s, last, done ? scores(s) : null, 'most books of four');
+  }
+
+  return {
+    id: 'gofish', name: 'Go Fish', version: '1.0.0', rulesVersion: 1, minutes: 15,
+    description: 'Ask a player for a rank you hold. Collect all four suits to make a book and try to finish with the most books.',
+    players: { min: 2, max: 4 }, options: [],
+    setup: setup, actors: function (s) { return GN.cards.actors(s); }, apply: apply,
+    view: function (s, viewer) {
+      return Object.assign(GN.cards.view(s), { hand: s.hands[viewer] || null, books: s.books });
+    },
+    summary: function (s, players) { return GN.cards.summary(players, scores(s), 'books'); },
+  };
+})();
+
+
+// ---- src/games/gofish/bot.js
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.bots = GN.bots || {};
+GN.bots.gofish = {
+  choose: function (state, me, ctx) {
+    var v = GN.games.gofish.view(state, me), level = GN.level(ctx.level);
+    var targets = v.players.filter(function (p) { return p !== me && v.counts[p]; });
+    var ranks = v.hand.map(function (c) { return c[0]; });
+    var pick = function (list) { return list[Math.floor(ctx.rng() * list.length)]; };
+    var last = v.last;
+    if (level === 'hard' && last && targets.indexOf(last.player) >= 0 && ranks.indexOf(last.rank) >= 0)
+      return { type: 'ask', target: last.player, rank: last.rank };
+    var target = pick(targets), rank = pick(ranks);
+    if (level !== 'easy' && ctx.rng() < 0.7) {
+      var count = function (r) { return ranks.filter(function (n) { return n === r; }).length; };
+      rank = ranks.slice().sort(function (a, b) { return count(b) - count(a); })[0];
+      if (level === 'hard') target = targets.sort(function (a, b) { return v.counts[b] - v.counts[a]; })[0];
+    }
+    return { type: 'ask', target: target, rank: rank };
+  },
+};
+
+
 // ---- src/games/mancala/rules.js
 /**
  * Mancala (the Kalah game) for two players. Each player owns the six pits on their side
@@ -3776,6 +4112,10 @@ GN.games.mancala = (function () {
       if (action.type !== 'sow') return { ok: false, error: 'Unknown move.' };
       var r = M.play(s, player, action.pit);
       if (!r.ok) return r;
+      if (['only', 'random', 'best', 'close'].indexOf(action.reason) >= 0 && Number.isInteger(action.depth) && action.depth >= 0 && action.depth <= 10) {
+        s.last.reason = action.reason;
+        s.last.depth = action.depth;
+      }
       var events = [{ type: 'sow', public: s.last }];
       var out = { ok: true, state: s, events: events, response: { again: s.last.again } };
       if (s.status === 'finished') {
@@ -3828,7 +4168,10 @@ GN.bots.mancala = {
     };
     var l = { easy: { depth: 1, slack: 15, blunder: 0.2 }, normal: { depth: 3, slack: 2 }, hard: { depth: 10, nodes: 40000 } }[GN.level(ctx.level)];
     l.rng = ctx.rng;
-    return { type: 'sow', pit: GN.search.best(spec, l) };
+    var action = { type: 'sow' };
+    l.report = function (reason, depth) { action.reason = reason; action.depth = depth; };
+    action.pit = GN.search.best(spec, l);
+    return action;
   },
 };
 
@@ -4431,6 +4774,78 @@ GN.bots.tictactoe = (function () {
     },
   };
 })();
+
+
+// ---- src/games/war/rules.js
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.games = GN.games || {};
+
+GN.games.war = (function () {
+  var ranks = '23456789TJQKA';
+  function setup(ctx) {
+    var s = GN.cards.deal(ctx, 26);
+    s.battles = 0;
+    s.limit = ctx.options.limit || 30;
+    s.first = s.turn;
+    s.up = null;
+    return s;
+  }
+
+  function apply(s, player, action, ctx) {
+    if (GN.cards.actors(s)[0] !== player || s.status !== 'active') return { ok: false, error: 'Wait for your flip.' };
+    if (action.type !== 'flip') return { ok: false, error: 'Flip your top card.' };
+    var hands = s.players.map(function (p) { return s.hands[p]; });
+    var card = hands[s.turn].shift();
+    if (!s.up) {
+      s.up = card;
+      s.turn = 1 - s.turn;
+      return GN.cards.commit(s, { type: 'flip', player: player, card: card });
+    }
+    var pair = s.first === 0 ? [s.up, card] : [card, s.up];
+    var pot = pair.slice(), reveals = [pair], winner = null;
+    s.up = null;
+    while (pair[0][0] === pair[1][0]) {
+      if (!hands[0].length || !hands[1].length) {
+        if (hands[0].length || hands[1].length) winner = hands[0].length ? 0 : 1;
+        break;
+      }
+      // A short pile saves its last card for the face-up comparison.
+      pair = hands.map(function (h) {
+        pot.push.apply(pot, h.splice(0, Math.min(3, h.length - 1)));
+        return h.shift();
+      });
+      pot.push.apply(pot, pair);
+      reveals.push(pair);
+    }
+    if (pair[0][0] !== pair[1][0]) winner = ranks.indexOf(pair[0][0]) > ranks.indexOf(pair[1][0]) ? 0 : 1;
+    if (winner === null) s.tiedPot = pot;
+    else hands[winner].push.apply(hands[winner], GN.util.shuffle(pot, ctx.rng));
+    s.turn = s.first;
+    s.battles++;
+    var empty = !hands[0].length || !hands[1].length;
+    var last = { type: 'battle', player: player, reveals: reveals, won: pot.length, winner: winner === null ? null : s.players[winner] };
+    return GN.cards.commit(s, last, empty || s.battles >= s.limit ? GN.cards.view(s).counts : null,
+      winner === null ? 'both piles ran out in a war' : empty ? 'won every card' : 'most cards after ' + s.limit + ' battles');
+  }
+
+  return {
+    id: 'war', name: 'War', version: '1.0.0', rulesVersion: 1, minutes: 10,
+    description: 'Flip a card each. High card takes the pile. A tie starts a war with more cards at stake.',
+    players: { min: 2, max: 2 },
+    options: [{ id: 'limit', label: 'Battle limit', type: 'choice', default: 30, choices: [
+      { value: 30, label: '30 battles' }, { value: 100, label: '100 battles' }, { value: 500, label: 'Up to 500 battles' },
+    ] }],
+    setup: setup, actors: function (s) { return GN.cards.actors(s); }, apply: apply,
+    view: function (s) { return Object.assign(GN.cards.view(s), { first: s.first, up: s.up, battles: s.battles, limit: s.limit }); },
+    summary: function (s, players) { return GN.cards.summary(players, GN.cards.view(s).counts, 'cards'); },
+  };
+})();
+
+
+// ---- src/games/war/bot.js
+var GN = typeof GN !== 'undefined' ? GN : {};
+GN.bots = GN.bots || {};
+GN.bots.war = { hints: false, choose: function () { return { type: 'flip' }; } };
 
 
 // ---- src/games/wordwright/rules.js

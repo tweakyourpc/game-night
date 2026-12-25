@@ -8,7 +8,7 @@ const { LEVELS, random, duel, playsLegally, beats, world } = require('../support
 test('every game but Fleetwood has a computer opponent, described in the catalogue', () => {
   const w = world();
   const catalog = w.call('lobby', w.tokens.Ann).lobby.catalog.filter((g) => GN.NAMES.games[g.id]);
-  assert.equal(catalog.length, 12);
+  assert.equal(catalog.length, 15);
   assert.deepEqual(catalog.map((g) => g.id), Object.keys(GN.NAMES.games), 'shelf order');
   catalog.forEach((g) => {
     if (g.id === 'fleetwood') assert.ok(!g.computer, 'Fleetwood is for two people');
@@ -17,7 +17,7 @@ test('every game but Fleetwood has a computer opponent, described in the catalog
 });
 
 // chess, checkers and reversi: see their own bots.*.test.js files
-['dots', 'eights', 'fivefold', 'fourinarow', 'mancala', 'seabattle', 'tictactoe', 'wordwright'].forEach((id) => playsLegally(id));
+['dots', 'eights', 'ginrummy', 'gofish', 'war', 'fivefold', 'fourinarow', 'mancala', 'seabattle', 'tictactoe', 'wordwright'].forEach((id) => playsLegally(id));
 
 test('bot tictactoe: ultimate is played legally too, and Hard never loses the classic game', () => {
   LEVELS.forEach((l) => assert.equal(duel('tictactoe', [l, l], 5, { variant: 'ultimate' }).state.status, 'finished'));

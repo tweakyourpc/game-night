@@ -2,11 +2,11 @@
 
 ![Game Night: turn a Google Sheet into your own online game room, play five games with people on separate devices, and keep files and replays in Google Drive.](assets/github/game-night-hero.png)
 
-A multiplayer kit you install in your own Google Sheet and bound Apps Script project. Play Wordwright, Chess, Crazy Eights, Sea Battle, Fleetwood, Four in a Row, Checkers, Reversi, Mancala, Fivefold, Dots and Boxes, and Tic-tac-toe together in your browsers, or play against the computer.
+A multiplayer kit you install in your own Google Sheet and bound Apps Script project. Play Wordwright, Chess, Crazy Eights, Gin Rummy, Go Fish, War, Sea Battle, Fleetwood, Four in a Row, Checkers, Reversi, Mancala, Fivefold, Dots and Boxes, and Tic-tac-toe together in your browsers, or play against the computer.
 
 ## Download and install
 
-1. Get **game-night-v0.1.0.zip** from the [v0.1.0 GitHub Release](https://github.com/tweakyourpc/game-night/releases/tag/v0.1.0). Choose the installation ZIP under Assets; GitHub's automatic source-code archives are for development.
+1. For the latest games, download the [installation ZIP from main](dist/game-night-v0.1.0.zip). For the original release, get **game-night-v0.1.0.zip** from the [v0.1.0 GitHub Release](https://github.com/tweakyourpc/game-night/releases/tag/v0.1.0). Choose the installation ZIP under Assets; GitHub's automatic source-code archives are for development.
 2. Follow the [browser-only installation guide](docs/install.md). A desktop browser and text editor are enough. No clasp, Node, Python, terminal, or hosted asset service is required. Paste the supplied files into Google's editor; Apps Script does not import this ZIP. **No public spreadsheet template is currently provided.**
 3. Work through the [operator checklist](docs/operator-checklist.md) and [Google acceptance checklist](docs/google-acceptance.md) before regular use. This is a locally verified release candidate, **not production-ready**; real Google deployment testing remains required. See [known limitations](#limits).
 
@@ -20,8 +20,10 @@ Personal and organization-managed Google accounts can be used. Google Workspace 
 
 ## Implemented
 
-- Twelve games: Wordwright (2-4), Chess (2), Crazy Eights (2-4), Sea Battle (2), Fleetwood (2), Four in a Row (2), Checkers (2), Reversi (2), Mancala (2), Fivefold (2-4), Dots and Boxes (2-4), and Tic-tac-toe (2), which includes Ultimate Tic-tac-toe.
-- Computer opponents for every game except Fleetwood at three levels, up to three at a time in the 2-4 player games, with hints on your turn (not in Wordwright, whose computer always uses the word list).
+- Fifteen games: Wordwright (2-4), Chess (2), Crazy Eights (2-4), Gin Rummy (2), Go Fish (2-4), War (2), Sea Battle (2), Fleetwood (2), Four in a Row (2), Checkers (2), Reversi (2), Mancala (2), Fivefold (2-4), Dots and Boxes (2-4), and Tic-tac-toe (2), which includes Ultimate Tic-tac-toe.
+- Every game except Fleetwood offers a computer opponent. Two-to-four-player games support up to three computers. War is pure chance. The other computer games offer three levels and, except for Wordwright, hints on your turn.
+- Gin Rummy offers one hand or a race to 100. Go Fish tracks books automatically. War plays up to 30, 100 or 500 battles.
+- In Mancala, switch on **Novice mode** below the board at any time to number the pits and explain recent moves. **Read aloud** uses the device’s speech support. **Repeat** reads the latest move again. Turn the mode off to stop coaching without changing the match.
 - Wordwright supports local rack sorting, resignation, and normal score tally after six scoreless turns. The separate Abandon match control ends a match without a winner.
 - Persistent tables, seats/readiness, host transfer, rematches, invitations, optional turn email, and pasted Meet links.
 - Four themes (Walnut Parlor, Slate Study, Card Room and Midnight Arcade), synthesized sound, keyboard/touch controls, procedural boards and four optional Wordwright board pictures.

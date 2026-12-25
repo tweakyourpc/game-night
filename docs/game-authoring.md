@@ -1,6 +1,6 @@
 # Game modules
 
-Use an existing `src/games/<id>` module as the contract. There are twelve games; `reversi` is the shortest complete example with a computer opponent.
+Use an existing `src/games/<id>` module as the contract. There are fifteen games. The `reversi` module is the shortest complete example with a computer opponent.
 
 `rules.js` registers `GN.games[id]` with `id`, `name`, `version`, `rulesVersion`, `players: {min,max}`, declarative `options`, `setup(ctx)`, `actors(state)`, `apply(state, playerId, action, ctx)`, `view(state, viewerId)` and `summary(state, players)`. Optional `query`, `assets`, and `anytime` are used by the current modules. `ctx` supplies player IDs, validated options, RNG and dictionary services. Return `{ok:false,error}` or `{ok:true,state,events,response?,result?}`; a result finishes the match. Result uses `winners`, optional `scores`, `adjustments` and `reason`. Rules must validate every move server-side and never call Google services directly.
 

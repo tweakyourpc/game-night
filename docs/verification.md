@@ -36,3 +36,9 @@ Automatic Meet creation, replay-file import UI, WebCodecs export, timed session 
 - `tools/browser-checks.mjs` passed on the packaged bundle in headless Chrome for all eleven games: instructions, starting a table, a stale poll, four themes at 1280px and 390px, square board squares, and replay download. `tools/bot-browser-check.mjs` passed too.
 - Separate headless Chrome sessions played each game except Wordwright against the computer with real clicks, and checked dragging, keyboard play in three games, touch, reduced motion, a refused move, hints, Play again, and two people placing Sea Battle fleets at the same time.
 - Not tested: a real Apps Script deployment, including how long Hard takes to answer there; Safari, Firefox and physical phones; screen readers; recording a video of the new games.
+
+## Card tables and Mancala coaching
+
+Run `tools/card-browser-check.mjs` with Node and the local packaged harness URL. An optional second argument names a scratch directory for board captures. The check uses synthetic accounts, keyboard and pointer input, reduced motion and widths of 1280, 390 and 320 pixels. It follows a Gin draw and discard, selects a Go Fish opponent, resolves a War battle, checks the Crazy Eights hand and turns on coaching after a Mancala bonus turn. A controlled speech queue tests move order, repeat, stopping and leaving the table. Audible output depends on device voices.
+
+The server tests in `test/games/cards.test.js` cover hidden hands, game scoring, legal actions, retries, reconnects and public replay snapshots. The Mancala suite also checks the computer’s only legal move and how it reports its choice.

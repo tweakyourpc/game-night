@@ -48,7 +48,7 @@ function serverBundle() {
 const inlineSafe = (s) => s.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
 
 function gamesScript(extraUi) {
-  const parts = [];
+  const parts = [read('client/cards.js')];
   for (const g of gameIds()) {
     const ui = path.join(SRC, 'games', g, 'ui.js');
     if (fs.existsSync(ui)) parts.push('// ---- src/games/' + g + '/ui.js\n' + fs.readFileSync(ui, 'utf8'));

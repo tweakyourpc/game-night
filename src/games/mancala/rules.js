@@ -90,6 +90,10 @@ GN.games.mancala = (function () {
       if (action.type !== 'sow') return { ok: false, error: 'Unknown move.' };
       var r = M.play(s, player, action.pit);
       if (!r.ok) return r;
+      if (['only', 'random', 'best', 'close'].indexOf(action.reason) >= 0 && Number.isInteger(action.depth) && action.depth >= 0 && action.depth <= 10) {
+        s.last.reason = action.reason;
+        s.last.depth = action.depth;
+      }
       var events = [{ type: 'sow', public: s.last }];
       var out = { ok: true, state: s, events: events, response: { again: s.last.again } };
       if (s.status === 'finished') {

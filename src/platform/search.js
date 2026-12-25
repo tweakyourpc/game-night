@@ -25,8 +25,12 @@ GN.search = (function () {
   function best(spec, limits) {
     var rng = limits.rng || Math.random;
     var root = spec.moves(spec.state);
-    if (root.length < 2) return root[0] || null;
-    if (limits.blunder && rng() < limits.blunder) return root[Math.floor(rng() * root.length)];
+    function choice(move, reason, depth) {
+      if (limits.report) limits.report(reason, depth);
+      return move;
+    }
+    if (root.length < 2) return choice(root.length ? root[0] : null, 'only', 0);
+    if (limits.blunder && rng() < limits.blunder) return choice(root[Math.floor(rng() * root.length)], 'random', 0);
     root = GN.util.shuffle(root.slice(), rng);             // equal moves are not always the same move
     var maxNodes = limits.nodes || 20000, until = Date.now() + (limits.ms || 1500), nodes = 0;
 
@@ -45,7 +49,7 @@ GN.search = (function () {
       return out;
     }
 
-    var ranked = root.map(function (m) { return { move: m, v: 0 }; });
+    var depth = 0, ranked = root.map(function (m) { return { move: m, v: 0 }; });
     for (var d = 0; d < (limits.depth || 1); d++) {
       var pass = [], top = -Infinity;
       try {
@@ -59,14 +63,16 @@ GN.search = (function () {
         if (e !== STOP) throw e;
         break;                                             // keep the last finished depth
       }
+      depth = d + 1;
       ranked = pass.sort(function (x, y) { return y.v - x.v; });
       if (ranked[0].v > 90000) break;                      // a forced win needs no deeper look
     }
     if (limits.slack) {
       var near = ranked.filter(function (r) { return r.v >= ranked[0].v - limits.slack; });
-      return near[Math.floor(rng() * near.length)].move;
+      var selected = near[Math.floor(rng() * near.length)];
+      return choice(selected.move, selected.v === ranked[0].v ? 'best' : 'close', depth);
     }
-    return ranked[0].move;
+    return choice(ranked[0].move, 'best', depth);
   }
 
   return { best: best };

@@ -254,6 +254,36 @@ label { display: block; font-weight: 600; margin: .6em 0 .25em; font-family: var
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }
+
+/* Shared playing cards */
+.ce-back, .ce-card.ce-back { background: repeating-linear-gradient(45deg, rgba(255,255,255,.24) 0 2px, transparent 2px 7px), repeating-linear-gradient(-45deg, rgba(255,255,255,.24) 0 2px, transparent 2px 7px), var(--gn-accent); border: 3px solid #fffdf7; box-shadow: 0 1px 3px rgba(0,0,0,.5); box-sizing: border-box; }
+.ce-card { position: relative; display: block; width: var(--cw); height: calc(var(--cw) * 1.42); border-radius: calc(var(--cw) * .09); border: 0; padding: 0; background: linear-gradient(170deg, #fffefa, #f1ece0); color: #1c1a18; box-shadow: 0 0 0 1px rgba(0,0,0,.28), 0 3px 6px rgba(0,0,0,.4); font-family: var(--gn-font-ui); flex: none; }
+.ce-s { fill: #1f2326; display: block; } .ce-s.ce-H, .ce-s.ce-D { fill: #c5202b; } .ce-H, .ce-D { color: #c5202b; } .ce-S, .ce-C { color: #1f2326; }
+.ce-corner { position: absolute; left: 6%; top: 4%; display: grid; justify-items: center; font-weight: 700; font-size: calc(var(--cw) * .27); line-height: 1; } .ce-corner .ce-s { width: calc(var(--cw) * .2); }
+.ce-mid { position: absolute; left: 32%; right: 12%; top: 36%; } .ce-mid .ce-s { width: 100%; }
+.ce-court { position: absolute; left: 34%; right: 9%; top: 24%; bottom: 13%; border: 2px solid currentColor; border-radius: 6px; display: grid; place-items: center; align-content: center; background: repeating-linear-gradient(135deg, rgba(214,168,60,.4) 0 3px, transparent 3px 8px); } .ce-court b { font: 700 calc(var(--cw) * .36)/1 var(--gn-font-display); } .ce-court .ce-s { width: 48%; }
+.ce-spot { display: grid; justify-items: center; gap: 6px; font: 600 .85rem/1.2 var(--gn-font-ui); text-align: center; }
+.ce-card:focus-visible { outline: 4px solid var(--gn-focus); outline-offset: 2px; z-index: 6; }
+.ct-preview { display: flex; height: 100%; justify-content: center; align-items: center; --cw: 62px; }
+.ct-table, .ct-body { display: grid; grid-template-columns: minmax(0,1fr); justify-items: center; gap: 12px; width: 100%; overflow-wrap: anywhere; font-family: var(--gn-font-ui); text-align: center; }
+.ct-table { --cw: clamp(56px, 12vw, 78px); }
+.ct-table[aria-busy] { cursor: progress; }
+.ct-row, .ct-mat, .ct-group { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px; max-width: 100%; }
+.ct-mat { background: rgba(0,0,0,.22); border-radius: var(--gn-radius); padding: 16px 10px; width: min(100%, 600px); gap: clamp(12px, 4vw, 36px); }
+.ct-table button.ce-card { cursor: pointer; box-shadow: 0 0 0 2px var(--gn-highlight), 0 4px 8px rgba(0,0,0,.4); }
+.ct-table button.ce-card:hover, .ct-table button.ce-card[aria-pressed=true] { transform: translateY(-7px); }
+.ct-table button.ce-card[aria-pressed=true] { outline: 4px solid var(--gn-focus); outline-offset: 2px; }
+.ct-table button.ce-card[aria-pressed=true]::after { content: '✓'; position: absolute; top: -6px; right: -5px; background: #126140; color: #fff; font: bold 16px/22px system-ui; width: 22px; border-radius: 50%; }
+.ct-hand { padding: 6px; --cw: clamp(48px, 12vw, 68px); gap: 16px; }
+.ct-group { gap: 8px; }
+.ct-meld { background: rgba(0,0,0,.22); border-radius: var(--gn-radius); padding: 10px; }
+.ct-detail { color: var(--gn-table-muted); font-size: .94rem; }
+.ct-rank { position: absolute; bottom: -6px; right: -6px; border-radius: 50%; min-width: 24px; background: #1e293b; color: white; border: 1px solid white; font-size: 14px; font-weight: bold; }
+.ct-won { outline: 3px solid var(--gn-highlight); outline-offset: 3px; }
+.ct-body .ce-spot { min-width: 0; max-width: 42%; }
+.ct-body select { width: auto; max-width: 100%; min-height: 44px; border-radius: var(--gn-radius-sm); padding: 6px; }
+.ct-table .gn-scorebar, .mc .gn-scorebar { width: 100%; min-width: 0; }
+.ct-table .gn-score-name { white-space: normal; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -1122,7 +1152,109 @@ GNC.replay = (function () {
   return { open: open, frames: frames, describe: describe };
 })();
 </script>
-<script>// ---- src/games/checkers/ui.js
+<script>/** Shared faces and controls for card tables. */
+GNC.cards = (function () {
+  var SUITS = { S: 'Spades', H: 'Hearts', C: 'Clubs', D: 'Diamonds' }, ORDER = 'SHCD', RANKS = 'A23456789TJQK';
+  var WORDS = { A: 'Ace', T: 'Ten', J: 'Jack', Q: 'Queen', K: 'King' };
+  var PATHS = {
+    S: 'M50 6C38 26 10 40 10 62c0 13 10 21 21 21 7 0 12-3 15-8-1 9-4 15-10 19h28c-6-4-9-10-10-19 3 5 8 8 15 8 11 0 21-8 21-21C90 40 62 26 50 6z',
+    H: 'M50 92C30 74 8 58 8 35 8 20 19 11 30 11c9 0 16 5 20 13 4-8 11-13 20-13 11 0 22 9 22 24 0 23-22 39-42 57z',
+    C: 'M50 6c-12 0-21 9-21 20 0 6 2 11 6 15-3-1-5-2-8-2C15 39 6 48 6 60s9 20 21 20c8 0 15-4 19-10-1 11-4 19-10 24h28c-6-5-9-13-10-24 4 6 11 10 19 10 12 0 21-8 21-20s-9-21-21-21c-3 0-5 1-8 2 4-4 6-9 6-15C71 15 62 6 50 6z',
+    D: 'M50 5C60 25 72 38 88 50 72 62 60 75 50 95 40 75 28 62 12 50 28 38 40 25 50 5z',
+  };
+  function pip(s) { return '<svg class="ce-s ce-' + s + '" viewBox="0 0 100 100" aria-hidden="true"><path d="' + PATHS[s] + '"/></svg>'; }
+  function rank(c) { return c[0] === 'T' ? '10' : c[0]; }
+  function nameOf(c) { return (WORDS[c[0]] || c[0]) + ' of ' + SUITS[c[1]]; }
+  function face(c, actions, eights) {
+    var tag = actions ? { 2: '+2', Q: 'Skip', A: 'Turn' }[c[0]] : null, wild = eights && c[0] === '8';
+    return '<span class="ce-corner ce-' + c[1] + '">' + rank(c) + pip(c[1]) + '</span>' +
+      (wild ? '<span class="ce-wild">' + pip('S') + pip('H') + pip('D') + pip('C') + '</span>' : 'JQK'.indexOf(c[0]) >= 0 ? '<span class="ce-court ce-' + c[1] + '"><b>' + c[0] + '</b>' + pip(c[1]) + '</span>' : '<span class="ce-mid">' + pip(c[1]) + '</span>') +
+      (tag ? '<span class="ce-tag">' + tag + '</span>' : '');
+  }
+  var el = GNC.el;
+  function card(c, label, click) {
+    var node = el(click ? 'button' : 'span', { type: click ? 'button' : null, role: click ? null : 'img',
+      class: 'ce-card' + (c ? '' : ' ce-back'), 'aria-label': label || nameOf(c), onclick: click });
+    if (c) node.innerHTML = face(c);
+    return node;
+  }
+  function preview(cards, gap) {
+    return function (host) {
+      var row = el('div', { class: 'ct-preview', 'aria-hidden': 'true' });
+      cards.forEach(function (c, i) {
+        var node = card(c, 'Card'), d = i - (cards.length - 1) / 2;
+        node.style.marginLeft = (i ? gap : 0) + 'px';
+        node.style.transform = 'translateY(' + Math.abs(d) * 6 + 'px) rotate(' + d * 10 + 'deg)';
+        row.appendChild(node);
+      });
+      host.appendChild(row);
+    };
+  }
+
+  function table(host, api, draw, describe) {
+    var m, pending = false, until = 0, local = {};
+    var root = el('div', { class: 'ct-table' });
+    var bar = el('div', { class: 'gn-scorebar', role: 'list', 'aria-label': 'Players' });
+    var body = el('div', { class: 'ct-body' });
+    var history = el('p', { class: 'gn-gamehelp', 'aria-live': api.me ? 'polite' : null });
+    root.append(bar, history, body);
+    host.appendChild(root);
+
+    function name(id) { return (api.player(id) || {}).name || 'Player'; }
+    function send(action) {
+      if (pending || m.actors.indexOf(api.me) < 0) return;
+      pending = true;
+      root.setAttribute('aria-busy', 'true');
+      api.act(action).then(function () {
+        pending = false;
+        root.removeAttribute('aria-busy');
+      });
+    }
+    function render() {
+      var v = m.view, mine = m.actors.indexOf(api.me) >= 0;
+      var focus = body.contains(document.activeElement) && document.activeElement.getAttribute('aria-label');
+      var last = v.last && describe(null, { type: v.last.type, public: v.last }, name(v.last.player), name);
+      history.textContent = last || '';
+      history.hidden = !last;
+      var content = draw({ v: v, mine: mine, me: api.me, name: name, scores: function (details) {
+        GNC.plates(bar, api, v.players.map(function (id) {
+          return Object.assign({ id: id, turn: v.current === id }, details(id));
+        }));
+      }, send: send, local: local, render: render });
+      body.replaceChildren.apply(body, content.filter(Boolean));
+      if (focus) {
+        var next = Array.from(body.querySelectorAll('button,select')).find(function (b) { return b.getAttribute('aria-label') === focus; });
+        if (next) next.focus({ preventScroll: true });
+      }
+    }
+    return {
+      update: function (match, info) {
+        var changed = GNC.arriving(m, match, info);
+        m = match;
+        if (changed) {
+          local = {};
+          until = Date.now() + (m.view.showdown || m.view.last?.reveals?.length > 1 ? 3000 : 1100);
+          api.sound('card');
+        }
+        render();
+      },
+      busy: function () { return until - Date.now(); },
+      hint: function (action) {
+        if (action.target) { local.target = action.target; render(); }
+        var key = action.card || action.rank || action.from || action.type;
+        var node = body.querySelector('[data-choice="' + key + '"]');
+        if (node) GNC.point(node);
+        if (action.knock) api.toast('Discard the ' + nameOf(action.card) + ' and knock.', 'info');
+      },
+      destroy: function () {},
+    };
+  }
+  return { suits: SUITS, order: ORDER, ranks: RANKS, words: WORDS, nameOf: nameOf, pip: pip,
+    rank: rank, face: face, card: card, preview: preview, table: table };
+})();
+
+
+// ---- src/games/checkers/ui.js
 /*
  * Checkers in the browser. Each player sees their own pieces at the bottom.
  *   mouse or touch: drag a piece, or tap it and then a marked square
@@ -1796,39 +1928,18 @@ GNC.games["dots"].howTo = "<p><strong>Dots and Boxes</strong> is for 2 to 4 play
  * project's own drawings (text and SVG paths).
  */
 (function () {
-  var SUITS = { S: 'Spades', H: 'Hearts', C: 'Clubs', D: 'Diamonds' }, ORDER = 'SHCD', RANKS = 'A23456789TJQK';
-  var WORDS = { A: 'Ace', T: 'Ten', J: 'Jack', Q: 'Queen', K: 'King' };
-  var PATHS = {
-    S: 'M50 6C38 26 10 40 10 62c0 13 10 21 21 21 7 0 12-3 15-8-1 9-4 15-10 19h28c-6-4-9-10-10-19 3 5 8 8 15 8 11 0 21-8 21-21C90 40 62 26 50 6z',
-    H: 'M50 92C30 74 8 58 8 35 8 20 19 11 30 11c9 0 16 5 20 13 4-8 11-13 20-13 11 0 22 9 22 24 0 23-22 39-42 57z',
-    C: 'M50 6c-12 0-21 9-21 20 0 6 2 11 6 15-3-1-5-2-8-2C15 39 6 48 6 60s9 20 21 20c8 0 15-4 19-10-1 11-4 19-10 24h28c-6-5-9-13-10-24 4 6 11 10 19 10 12 0 21-8 21-20s-9-21-21-21c-3 0-5 1-8 2 4-4 6-9 6-15C71 15 62 6 50 6z',
-    D: 'M50 5C60 25 72 38 88 50 72 62 60 75 50 95 40 75 28 62 12 50 28 38 40 25 50 5z',
-  };
-  function pip(s) { return '<svg class="ce-s ce-' + s + '" viewBox="0 0 100 100" aria-hidden="true"><path d="' + PATHS[s] + '"/></svg>'; }
-  function rank(c) { return c[0] === 'T' ? '10' : c[0]; }
-  function nameOf(c) { return (WORDS[c[0]] || c[0]) + ' of ' + SUITS[c[1]]; }
-  function face(c, actions) {
-    var tag = actions ? { 2: '+2', Q: 'Skip', A: 'Turn' }[c[0]] : null, wild = c[0] === '8';
-    return '<span class="ce-corner ce-' + c[1] + '">' + rank(c) + pip(c[1]) + '</span>' +
-      (wild ? '<span class="ce-wild">' + pip('S') + pip('H') + pip('D') + pip('C') + '</span>' : 'JQK'.indexOf(c[0]) >= 0 ? '<span class="ce-court ce-' + c[1] + '"><b>' + c[0] + '</b>' + pip(c[1]) + '</span>' : '<span class="ce-mid">' + pip(c[1]) + '</span>') +
-      (tag ? '<span class="ce-tag">' + tag + '</span>' : '');
-  }
+  var cards = GNC.cards, SUITS = cards.suits, ORDER = cards.order, RANKS = cards.ranks;
+  var WORDS = cards.words, nameOf = cards.nameOf, pip = cards.pip;
+  function face(c, actions) { return cards.face(c, actions, true); }
   var CSS = [
     '.ce { --cw: clamp(62px, 17vw, 92px); display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; justify-items: center; }',
     '.ce-foes { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }',
     '.ce-foe { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 6px; max-width: 100%; } .ce-foe > span { max-width: 100%; }',
     '.ce-fan { display: flex; height: 34px; } .ce-fan i { width: 24px; height: 34px; margin-left: -15px; border-radius: 4px; } .ce-fan i:first-child { margin-left: 0; }',
-    '.ce-back, .ce-card.ce-back { background: repeating-linear-gradient(45deg, rgba(255,255,255,.24) 0 2px, transparent 2px 7px), repeating-linear-gradient(-45deg, rgba(255,255,255,.24) 0 2px, transparent 2px 7px), var(--gn-accent); border: 3px solid #fffdf7; box-shadow: 0 1px 3px rgba(0,0,0,.5); box-sizing: border-box; }',
     '.ce-fan .ce-back { border-width: 2px; }',
     '.ce-mat { display: flex; align-items: center; justify-content: center; gap: clamp(14px, 5vw, 40px); padding: 16px 20px; width: min(100%, 620px); box-sizing: border-box; border-radius: var(--gn-radius); background: rgba(0,0,0,.2); }',
-    '.ce-card { position: relative; display: block; width: var(--cw); height: calc(var(--cw) * 1.42); border-radius: calc(var(--cw) * .09); border: 0; padding: 0; background: linear-gradient(170deg, #fffefa, #f1ece0); color: #1c1a18; box-shadow: 0 0 0 1px rgba(0,0,0,.28), 0 3px 6px rgba(0,0,0,.4); font-family: var(--gn-font-ui); flex: none; }',
-    '.ce-s { fill: #1f2326; display: block; } .ce-s.ce-H, .ce-s.ce-D { fill: #c5202b; } .ce-H, .ce-D { color: #c5202b; } .ce-S, .ce-C { color: #1f2326; }',
-    '.ce-corner { position: absolute; left: 6%; top: 4%; display: grid; justify-items: center; font-weight: 700; font-size: calc(var(--cw) * .27); line-height: 1; } .ce-corner .ce-s { width: calc(var(--cw) * .2); }',
-    '.ce-mid { position: absolute; left: 32%; right: 12%; top: 36%; } .ce-mid .ce-s { width: 100%; }',
-    '.ce-court { position: absolute; left: 34%; right: 9%; top: 24%; bottom: 13%; border: 2px solid currentColor; border-radius: 6px; display: grid; place-items: center; align-content: center; background: repeating-linear-gradient(135deg, rgba(214,168,60,.4) 0 3px, transparent 3px 8px); } .ce-court b { font: 700 calc(var(--cw) * .36)/1 var(--gn-font-display); } .ce-court .ce-s { width: 48%; }',
     '.ce-wild { position: absolute; left: 32%; right: 9%; top: 34%; display: grid; grid-template-columns: 1fr 1fr; gap: 6%; }',
     '.ce-tag { position: absolute; right: 5%; top: 4%; font-size: calc(var(--cw) * .14); font-weight: 700; padding: 2px 5px; border-radius: 99px; background: #1f2326; color: #fff; }',
-    '.ce-spot { display: grid; justify-items: center; gap: 6px; font: 600 .85rem/1.2 var(--gn-font-ui); text-align: center; }',
     '.ce-stock { cursor: default; border: 5px solid #fffdf7; } .ce-stock.ce-can { cursor: pointer; box-shadow: 0 0 0 4px var(--gn-highlight), 0 4px 8px rgba(0,0,0,.5); }',
     '.ce-stock.ce-wait { animation: ce-wait .4s ease-in-out infinite alternate; } @keyframes ce-wait { to { transform: translateY(6px) rotate(2deg); } }',
     '.ce-pile { position: relative; width: var(--cw); height: calc(var(--cw) * 1.42); } .ce-pile .ce-card { position: absolute; inset: 0; }',
@@ -1839,7 +1950,6 @@ GNC.games["dots"].howTo = "<p><strong>Dots and Boxes</strong> is for 2 to 4 play
     '.ce-slot { flex: 0 1 calc(var(--cw) + 8px); min-width: 0; } .ce-slot:last-child { flex-shrink: 0; flex-basis: var(--cw); }',
     '.ce-slot .ce-card { cursor: pointer; transition: transform .15s; } .ce-slot .ce-ok { transform: translateY(-14px); box-shadow: 0 0 0 3px var(--gn-highlight), 0 6px 10px rgba(0,0,0,.45); }',
     '.ce-slot .ce-ok:hover { transform: translateY(-24px); } .ce-slot .ce-off { filter: brightness(.82); }',
-    '.ce-card:focus-visible { outline: 4px solid var(--gn-focus); outline-offset: 2px; z-index: 6; }',
     '.ce-new { animation: ce-new .45s ease-out both; } @keyframes ce-new { from { transform: translateY(-150px) rotate(8deg); opacity: 0; } }',
     '.ce-no { animation: ce-no .3s; } @keyframes ce-no { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }',
     '.ce-pick { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(0,0,0,.45); } .ce-pick > div { background: var(--gn-surface); color: var(--gn-surface-text); border-radius: var(--gn-radius); padding: 16px; text-align: center; font-family: var(--gn-font-ui); box-shadow: 0 8px 30px rgba(0,0,0,.5); }',
@@ -2468,6 +2578,148 @@ GNC.games["fleetwood"].howTo = "<h2>Fleetwood</h2>\n<p>Each player places a carr
 GNC.games["fourinarow"] = GNC.games["fourinarow"] || {};
 GNC.games["fourinarow"].howTo = "<p><strong>Four in a Row</strong> is for two players. Take turns dropping one disc into the upright grid of 7 columns and 6 rows. A disc falls to the lowest empty space in its column.</p>\n<h3>Winning</h3>\n<ul>\n<li>Make a line of <strong>four or more</strong> of your discs: across, up and down, or diagonally. The winning line is highlighted.</li>\n<li>If the grid fills up with no line of four, the game is a <strong>draw</strong>.</li>\n</ul>\n<h3>Dropping a disc</h3>\n<ul>\n<li><strong>Mouse:</strong> point at a column to see where your disc would land, then click.</li>\n<li><strong>Touch:</strong> tap a column to see where it would land, then tap the same column again to drop.</li>\n<li><strong>Keyboard:</strong> use the left and right arrow keys to choose a column, then press Enter or Space.</li>\n</ul>\n<p>Each disc shows its player's symbol as well as their colour.</p>\n<h3>Table option</h3>\n<p><strong>Who goes first:</strong> players take turns going first, the first seat (usually the host) always does, or it is decided at random when the game starts.</p>\n";
 
+// ---- src/games/ginrummy/ui.js
+(function () {
+  var C = GNC.cards, el = GNC.el;
+  function describe(rp, event, who) {
+    var p = event.public;
+    if (event.type === 'pass') return who + ' passed on the first card.';
+    if (event.type === 'draw') return who + (p.card ? ' took the ' + C.nameOf(p.card) : ' drew from the stock') + '.';
+    if (event.type === 'discard') return who + ' discarded the ' + C.nameOf(p.card) +
+      (p.reason === 'gin' ? ' and went gin.' : p.reason === 'knock' || p.reason === 'undercut' ? ' and knocked.' : '.');
+    if (event.type === 'deal') return who + ' dealt the next hand.';
+  }
+
+  function groups(layout, makeCard) {
+    function group(cards, meld) {
+      return cards.length ? el('div', { class: 'ct-group' + (meld ? ' ct-meld' : ''), role: 'group',
+        'aria-label': meld ? 'Meld' : 'Deadwood' }, cards.map(makeCard)) : null;
+    }
+    return el('div', { class: 'ct-row ct-hand' }, layout.melds.map(function (g) { return group(g, true); }), group(layout.loose.slice().sort(function (a, b) {
+      return C.order.indexOf(a[1]) - C.order.indexOf(b[1]) || C.ranks.indexOf(a[0]) - C.ranks.indexOf(b[0]);
+    }), false));
+  }
+
+  function draw(t) {
+    var v = t.v, show = v.showdown, h = v.hand, chosen = t.local.chosen;
+    t.scores(function (id) { return { score: v.scores[id], note: 'points' }; });
+    var parts = [el('div', { class: 'ct-detail' }, 'Hand ' + v.number + (v.target ? ' · First to ' + v.target : ' · Single hand'))];
+    if (show) {
+      parts.push(el('strong', null, show.winner ? t.name(show.winner) + ' scored ' + show.points + ' for ' + show.reason + '.' :
+        'Two cards left in the stock. Nobody scores.'));
+      v.players.forEach(function (p) {
+        var l = show.layouts[p];
+        parts.push(el('div', null, t.name(p) + ' · ' + l.deadwood + ' deadwood' +
+          (l.layoffs.length ? ' · Laid off ' + l.layoffs.map(C.nameOf).join(', ') : '')));
+        parts.push(groups(l, function (c) { return C.card(c); }));
+      });
+      if (t.mine) parts.push(el('button', { class: 'gn-btn', 'data-choice': 'deal', onclick: function () { t.send({ type: 'deal' }); } }, 'Deal next hand'));
+      return parts;
+    }
+    var offer = v.phase === 'offer' || v.phase === 'second', discard = v.phase === 'discard';
+    function pile(from, c, label, available) {
+      var active = t.mine && available;
+      var node = C.card(c, (active ? 'Draw ' : '') + (c ? C.nameOf(c) : 'from stock'), active ? function () {
+        t.send({ type: 'draw', from: from });
+      } : null);
+      node.dataset.choice = from;
+      return el('div', { class: 'ce-spot' }, node, label);
+    }
+    var mat = el('div', { class: 'ct-mat' }, pile('stock', null, 'Stock · ' + v.stock, !offer && !discard),
+      v.top && pile('pile', v.top, 'Discard', v.phase !== 'stock' && !discard));
+    if (t.mine && offer) mat.appendChild(el('button', { class: 'gn-btn gn-quiet', 'data-choice': 'pass',
+      onclick: function () { t.send({ type: 'pass' }); } }, 'Pass'));
+    parts.push(mat);
+    var prompt = !t.mine ? t.name(v.current) + (discard ? ' is discarding.' : ' is choosing a card.') :
+      offer ? 'Take the face-up card or pass.' : discard ? 'Choose a card to discard.' :
+      v.phase === 'stock' ? 'Both players passed. Draw from the stock.' : 'Draw from the stock or take the discard.';
+    parts.push(el('strong', null, prompt));
+    if (!h) return parts;
+    var after = h.discards[chosen];
+    var controls = el('div', { class: 'ct-row', 'aria-live': 'polite' },
+      after === undefined ? 'Deadwood · ' + h.layout.deadwood : C.nameOf(chosen) + ' leaves ' + after + ' deadwood');
+    if (after !== undefined) {
+      function button(text, knock) {
+        return el('button', { class: 'gn-btn' + (after <= 10 && !knock ? ' gn-quiet' : ''), onclick: function () {
+          t.send({ type: 'discard', card: chosen, knock: knock });
+        } }, text);
+      }
+      if (after) controls.appendChild(button('Discard', false));
+      if (after <= 10) controls.appendChild(button(after ? 'Discard & knock' : 'Go gin', true));
+    }
+    parts.push(groups(h.layout, function (c) {
+      var active = t.mine && h.discards[c] !== undefined;
+      var label = C.nameOf(c) + (t.mine && discard && !active ? ', must keep' : '');
+      var node = C.card(c, label, active ? function () { t.local.chosen = c; t.render(); } : null);
+      if (active) node.setAttribute('aria-pressed', String(c === chosen));
+      node.dataset.choice = c;
+      return node;
+    }), controls);
+    if (h.layout.melds.length) parts.push(el('div', { class: 'ct-detail' }, 'Grouped cards form sets or runs. Loose cards count as deadwood.'));
+    return parts;
+  }
+  GNC.games.ginrummy = { preview: C.preview(['9H', 'TH', 'JH'], -18), describe: describe,
+    mount: function (host, api) { return C.table(host, api, draw, describe); } };
+})();
+
+
+GNC.games["ginrummy"] = GNC.games["ginrummy"] || {};
+GNC.games["ginrummy"].howTo = "<p><strong>{game}</strong> is for two players. Play one hand or race to 100 points. Each player starts with ten cards.</p>\n<h3>Build your hand</h3>\n<p>A <strong>set</strong> is three or four of a rank. A <strong>run</strong> is at least three consecutive cards of one suit. Aces are low. A card can belong to only one group. The board automatically groups your cards to minimize <strong>deadwood</strong>, the value of the cards left over. Aces count 1, face cards 10 and number cards their face value.</p>\n<h3>Draw and discard</h3>\n<p>Take the first face-up card or pass it to the other player. If both pass, the first player draws from the stock. On later turns take the top discard or draw from the stock. Choose a card to see your remaining deadwood, then discard. You must keep a card you just took face up for that turn.</p>\n<h3>Knocking and scoring</h3>\n<ul>\n<li>At 10 deadwood or less you may knock when discarding. Your opponent can lay off loose cards that extend your sets or runs. If you still have less deadwood, you score the difference.</li>\n<li>If your opponent ties or beats you, they <strong>undercut</strong> and score the difference plus 25.</li>\n<li>Zero deadwood is <strong>gin</strong>. You score 25 plus all opposing deadwood. No layoffs are allowed.</li>\n<li>If the stock drops to two cards without a knock or gin, nobody scores. In a race to 100, the opening player alternates each hand.</li>\n</ul>\n";
+
+// ---- src/games/gofish/ui.js
+(function () {
+  var C = GNC.cards, el = GNC.el;
+  function plural(r) { return ({ A: 'aces', J: 'jacks', Q: 'queens', K: 'kings' }[r] || C.rank(r) + 's'); }
+  function describe(rp, event, who, name) {
+    if (event.type !== 'ask') return;
+    var p = event.public;
+    return who + ' asked ' + name(p.target) + ' for ' + plural(p.rank) + '. ' +
+      (p.received ? who + ' got ' + p.received + '.' : p.lucky ? 'Go fish! ' + who + ' drew a match.' :
+        p.fished ? 'Go fish! No match.' : 'No match. The pond is empty.') +
+      (p.books.length ? ' ' + who + ' made a book of ' + plural(p.books[0]) + '.' : '');
+  }
+  function draw(t) {
+    var v = t.v, targets = v.players.filter(function (p) { return p !== t.me && v.counts[p]; });
+    t.scores(function (id) {
+      return { score: v.books[id].length, note: v.counts[id] + ' in hand · books' };
+    });
+    var books = v.players.filter(function (p) { return v.books[p].length; }).map(function (p) {
+      return el('span', null, t.name(p) + ' collected ' + v.books[p].map(plural).join(', '));
+    });
+    var parts = [
+      el('div', { class: 'ct-mat' }, el('div', { class: 'ce-spot' }, v.stock ? C.card(null, 'Draw pile') : null, 'Pond · ' + v.stock),
+        el('strong', null, (13 - v.players.reduce(function (n, p) { return n + v.books[p].length; }, 0)) + ' books left')),
+      books.length && el('div', { class: 'ct-row ct-detail' }, books),
+    ];
+    if (!v.current) return parts;
+    if (!t.mine) parts.push(el('strong', null, t.name(v.current) + ' is asking.'));
+    else {
+      if (targets.indexOf(t.local.target) < 0) t.local.target = targets[0];
+      var chooser = targets.length < 2 ? t.name(targets[0]) : el('select', { 'aria-label': 'Ask which player', onchange: function () { t.local.target = this.value; } },
+        targets.map(function (p) { return el('option', { value: p, selected: p === t.local.target }, t.name(p)); }));
+      parts.push(el('div', { class: 'ct-row' }, el('label', { class: 'ct-row' }, 'Ask ', chooser), 'Choose a rank below.'));
+    }
+    if (v.hand) parts.push(el('div', { class: 'ct-row ct-hand', role: 'group', 'aria-label': 'Your ranks' },
+      C.ranks.split('').map(function (r) {
+        var group = v.hand.filter(function (c) { return c[0] === r; });
+        if (!group.length) return null;
+        var node = C.card(group[0], (t.mine ? 'Ask for ' : '') + plural(r) + ', holding ' + group.length, t.mine ? function () {
+          t.send({ type: 'ask', rank: r, target: t.local.target });
+        } : null);
+        node.dataset.choice = r;
+        node.appendChild(el('span', { class: 'ct-rank' }, '×' + group.length));
+        return node;
+      })));
+    return parts;
+  }
+  GNC.games.gofish = { preview: C.preview(['7S', '7H', '7C', '7D'], -24), describe: describe,
+    mount: function (host, api) { return C.table(host, api, draw, describe); } };
+})();
+
+
+GNC.games["gofish"] = GNC.games["gofish"] || {};
+GNC.games["gofish"].howTo = "<p><strong>{game}</strong> is for two to four players. Collect all four cards of the same rank to make a <strong>book</strong>. The player with the most books wins.</p>\n<h3>Ask for a rank</h3>\n<p>Two players start with seven cards each. With more players, everyone gets five. The remaining cards form the pond. Choose another player and tap a rank in your hand. The little number on each card shows how many you have.</p>\n<ul>\n<li>If the player has any cards of that rank, you take all of them and ask again.</li>\n<li>Otherwise, go fish! Draw one card from the pond. If it matches your request, ask again. If it misses or the pond is empty, the next player takes a turn.</li>\n</ul>\n<h3>Finishing a book</h3>\n<p>The game sets books aside automatically. If your hand empties, draw one replacement from the pond if possible. When the pond is empty, players without cards sit out. Once all 13 books are complete, the highest total wins. Players can tie.</p>\n";
+
 // ---- src/games/mancala/ui.js
 /*
  * Mancala in the browser. Your pits are the bottom row and your store is on the right.
@@ -2476,7 +2728,12 @@ GNC.games["fourinarow"].howTo = "<p><strong>Four in a Row</strong> is for two pl
 (function () {
   var BEADS = ['#d8503f', '#2f8fc4', '#e7b53a', '#4aa36a', '#9a63c7', '#e9e1d2'];
   var CSS = [
-    '.mc { display: grid; gap: 12px; justify-items: center; }',
+    '.mc-coach { width: min(100%, 680px); font-family: var(--gn-font-ui); }',
+    '.mc-coach .gn-row { justify-content: center; } .mc-coach label { min-height: 44px; cursor: pointer; }',
+    '.mc-notes:not(:empty) { padding: 4px 16px; background: var(--gn-surface); color: var(--gn-surface-text); border-radius: var(--gn-radius); overflow-wrap: anywhere; }',
+    '.mc-notes p { margin: 10px 0; } .mc-notes p + p { border-top: 1px solid var(--gn-line); padding-top: 10px; }',
+    '.mc-pit[data-number]::before { content: attr(data-number); position: absolute; left: 0; top: -4px; z-index: 1; color: #20201b; background: #fff4cf; font: bold 12px/18px var(--gn-font-ui); width: 18px; border-radius: 50%; }',
+    '.mc { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: center; }',
     '.mc-board { width: min(100%, 860px); padding: clamp(8px, 2vw, 18px); display: grid; grid-template-columns: 1.15fr repeat(6, 1fr) 1.15fr; grid-template-rows: 1fr 1fr; gap: clamp(4px, 1.1vw, 12px); }',
     '.mc-pit { position: relative; border: 0; padding: 0; margin: 0; min-width: 0; aspect-ratio: 3 / 4; border-radius: 46%; color: #fff; font: inherit;',
     '  background: radial-gradient(ellipse at 50% 38%, rgba(0,0,0,.36), rgba(0,0,0,.6)); box-shadow: inset 0 6px 12px rgba(0,0,0,.6), 0 1px 0 rgba(255,255,255,.22); touch-action: manipulation; }',
@@ -2512,6 +2769,131 @@ GNC.games["fourinarow"].howTo = "<p><strong>Four in a Row</strong> is for two pl
     el.innerHTML = h + '</svg>';
   }
 
+  function stones(n) { return n + (n === 1 ? ' stone' : ' stones'); }
+
+  // Number both rows from the viewer's left, just like the accessible pit labels.
+  function explain(v, api) {
+    var l = v.last, own = l.player === api.me, p = api.player(l.player);
+    var who = own ? 'You' : p.bot ? 'The computer' : p.name;
+    var home = 7 * l.seat + 6, end = l.path[l.path.length - 1];
+    var store = own ? 'your store on the right' : p.bot ? 'the computer’s store on the left' : 'the store on the left';
+    var gained = l.path.filter(function (x) { return x === home; }).length;
+    var lines = [who + ' sowed ' + stones(l.stones) + ' from ' + (own ? 'bottom pit ' : 'top pit ') + (own ? l.pit + 1 : 6 - l.pit) + '.'];
+    if (l.capture) {
+      lines.push('The last stone landed in an empty pit on the same side. It took ' + stones(l.capture.stones - 1) +
+        ' from the opposite pit. All ' + l.capture.stones + ' went into ' + store + '.');
+    } else if (l.again) {
+      lines.push('The last stone landed in ' + store + ', so ' + (own ? 'you go again.' : p.bot ? 'the computer goes again.' : p.name + ' goes again.'));
+    } else if (gained) {
+      lines.push((gained === 1 ? 'One stone is' : stones(gained) + ' are') + ' safe in ' + store + '.');
+    }
+    if (l.path.some(function (x, i) { return i && (l.path[i - 1] + 1) % 14 !== x; }))
+      lines.push('Sowing skips the opposing store.');
+    if (v.status === 'finished') {
+      var swept = l.swept.reduce(function (n, pair) { return n + pair[1]; }, 0);
+      lines.push('One row is empty, so play ends.' + (swept ? ' The remaining ' + stones(swept) + ' went to ' +
+        (Math.floor(l.swept[0][0] / 7) === v.players.indexOf(api.me) ? 'your store.' : 'the opposing store.') : ''));
+    } else if (!l.again && !l.capture) {
+      if (Math.floor(end / 7) !== l.seat) lines.push('The last stone landed across the board, so the turn passes.');
+      else if (v.pits[end] === 1) lines.push('The opposite pit was empty, so there was no capture. The turn passes.');
+      else lines.push('The last pit already held stones, so there was no capture. The turn passes.');
+    }
+    if (p.bot) {
+      if (l.reason === 'only') lines.push('This was its only nonempty pit.');
+      else if (l.reason === 'random') lines.push('On Easy, the computer sometimes picks at random. It did this time.');
+      else if (l.depth) {
+        var look = l.depth === 1 ? 'It compared the immediate results' : 'It looked up to ' + l.depth + ' moves ahead';
+        lines.push(look + ' for the best lead in stored stones.' + (l.reason === 'close' ? ' It picked a move close to its best.' : ''));
+      }
+    }
+    return lines.join(' ');
+  }
+
+  function coach(api, spots) {
+    var el = api.el, synth = window.speechSynthesis;
+    var supported = !!(synth && window.SpeechSynthesisUtterance);
+    var novice = el('input', { type: 'checkbox' }), voice = el('input', { type: 'checkbox', disabled: !supported });
+    var transcript = el('div', { class: 'mc-notes', 'aria-live': 'polite', 'aria-relevant': 'additions' });
+    var speak = el('label', { class: 'gn-check', hidden: true }, voice, supported ? 'Read aloud' : 'Speech unavailable');
+    var repeat = el('button', { class: 'gn-link', hidden: true, onclick: function () { stop(); say(latest()); } }, 'Repeat');
+    var node = el('div', { class: 'mc-coach', hidden: true },
+      el('div', { class: 'gn-row gn-wrap' }, el('label', { class: 'gn-check' }, novice, 'Novice mode'), speak, repeat), transcript);
+    var intro = 'Pick a bottom pit. Drop one stone in each spot toward your store on the right. Finish there to play again.';
+    var history = [], seen = -1, speaking = null, timer, release, queue = [];
+    function latest() { return history.length ? history[history.length - 1] : intro; }
+    function finishReading() {
+      clearTimeout(timer);
+      speaking = null;
+      if (queue.length) return readNext();
+      if (release) { release(); release = null; }
+    }
+    function stop() {
+      if (!speaking) return;
+      queue = [];
+      finishReading();
+      synth.cancel();
+    }
+    function failed() {
+      queue = [];
+      stop();
+      repeat.hidden = true;
+      voice.checked = false;
+      api.toast('Speech is unavailable. You can still read each move below the board.', 'info');
+    }
+    function say(text) {
+      if (!voice.checked || !novice.checked) return;
+      // Keep individual utterances short for mobile voices. Never cut off the previous turn.
+      queue.push.apply(queue, text.match(/[^.]+\.?/g).map(function (sentence) { return sentence.trim(); }).filter(Boolean));
+      if (!speaking) readNext();
+    }
+    function readNext() {
+      try {
+        var u = new SpeechSynthesisUtterance(queue.shift());
+        u.lang = 'en-US';
+        u.onend = function () { if (speaking === u) finishReading(); };
+        u.onerror = function () { if (speaking === u) failed(); };
+        speaking = u;
+        timer = setTimeout(failed, 15000);
+        synth.speak(u);
+      } catch { failed(); }
+    }
+    function show(text) {
+      if (!novice.checked) return;
+      if (transcript.firstChild && transcript.firstChild.textContent === intro) GNC.clear(transcript);
+      while (transcript.children.length >= 3) transcript.firstChild.remove();
+      transcript.appendChild(el('p', null, text));
+    }
+    novice.onchange = function () {
+      stop();
+      speak.hidden = !novice.checked;
+      voice.checked = false;
+      repeat.hidden = true;
+      spots.forEach(function (pit, i) {
+        if (i === 6 || i === 13) return;
+        if (novice.checked) pit.dataset.number = i < 6 ? i + 1 : 13 - i;
+        else delete pit.dataset.number;
+      });
+      GNC.clear(transcript);
+      (history.length ? history : [intro]).forEach(show);
+    };
+    voice.onchange = function () { stop(); repeat.hidden = !voice.checked; say(latest()); };
+    return {
+      node: node, stop: stop,
+      update: function (v, info) {
+        if (!api.me || v.players.indexOf(api.me) < 0 || info.reason === 'draft' || info.reason === 'revert') return;
+        node.hidden = false;
+        if (!v.last || v.moveCount <= seen) return;
+        seen = v.moveCount;
+        var text = explain(v, api);
+        history.push(text);
+        if (history.length > 3) history.shift();
+        show(text);
+        say(text);
+      },
+      wait: function () { if (speaking) return new Promise(function (resolve) { release = resolve; }); },
+    };
+  }
+
   function mount(host, api) {
     GNC.css('mc-css', CSS);
     var el = api.el, m = null, v = null, sending = false, timers = [], until = 0, shown = [];
@@ -2529,7 +2911,8 @@ GNC.games["fourinarow"].howTo = "<p><strong>Four in a Row</strong> is for two pl
       spots.push(pit);
     })(k);
     [13, 12, 11, 10, 9, 8, 7, 6, 0, 1, 2, 3, 4, 5].forEach(function (p) { board.appendChild(spots[p]); });
-    host.appendChild(el('div', { class: 'mc' }, bar, board, help));
+    var guide = coach(api, spots);
+    host.appendChild(el('div', { class: 'mc' }, bar, board, help, guide.node));
 
     function seat() { return v.players.indexOf(api.me) === 1 ? 1 : 0; }
     function real(place) { return (place + 7 * seat()) % 14; }
@@ -2619,12 +3002,14 @@ GNC.games["fourinarow"].howTo = "<p><strong>Four in a Row</strong> is for two pl
         finish();
         if (arriving) sowing(before, v.last, v.pits); else setAll(v.pits);
         render();
+        guide.update(v, info || {});
         if (arriving && v.last.player !== api.me) api.announce(who(v.last.player).name + ' sowed ' + v.last.stones + ' from pit ' + (v.last.pit + 1) +
           (v.last.capture ? ' and captured ' + v.last.capture.stones : '') + (v.last.again ? ', and goes again' : '') + '.');
       },
       busy: function () { return until - Date.now(); },
       hint: function (a) { GNC.point(spots[a.pit]); api.announce('Try pit ' + (a.pit + 1) + '.'); },
-      destroy: finish,
+      waitForCoach: guide.wait,
+      destroy: function () { finish(); guide.stop(); },
     };
   }
 
@@ -2636,7 +3021,7 @@ GNC.games["fourinarow"].howTo = "<p><strong>Four in a Row</strong> is for two pl
 
 
 GNC.games["mancala"] = GNC.games["mancala"] || {};
-GNC.games["mancala"].howTo = "<p><strong>{game}</strong> is for two players. Gather more stones in your store than the other player. Your six pits are the bottom row and your store is on the right.</p>\n<h3>Sowing</h3>\n<ul>\n<li>Choose one of your pits. Its stones are dropped one at a time into the following pits, counter-clockwise, including your own store but never your opponent’s.</li>\n<li><strong>Go again:</strong> if the last stone lands in your store, take another turn.</li>\n<li><strong>Capture:</strong> if the last stone lands in an empty pit on your side and the pit opposite has stones, you win both that stone and the ones opposite.</li>\n</ul>\n<h3>The end</h3>\n<p>When all six pits on one side are empty the game ends. Stones left on the other side go to that side’s player. The fuller store wins.</p>\n<h3>A little strategy</h3>\n<p>A pit holding exactly as many stones as its distance to your store earns another turn. Look for those first, starting with the pit nearest your store.</p>\n<h3>Table options</h3>\n<p>Three, four or five stones in each pit at the start, and who goes first.</p>\n";
+GNC.games["mancala"].howTo = "<p><strong>{game}</strong> is for two players. Gather more stones in your store than the other player. Your six pits are the bottom row and your store is on the right.</p>\n<h3>Sowing</h3>\n<ul>\n<li>Choose one of your pits. Its stones are dropped one at a time into the following pits, counter-clockwise, including your own store but never your opponent’s.</li>\n<li><strong>Go again:</strong> if the last stone lands in your store, take another turn.</li>\n<li><strong>Capture:</strong> if the last stone lands in an empty pit on your side and the pit opposite has stones, you win both that stone and the ones opposite.</li>\n</ul>\n<h3>The end</h3>\n<p>When all six pits on one side are empty the game ends. Stones left on the other side go to that side’s player. The fuller store wins.</p>\n<h3>A little strategy</h3>\n<p>A pit holding exactly as many stones as its distance to your store earns another turn. Look for those first, starting with the pit nearest your store.</p>\n<h3>Table options</h3>\n<p>Three, four or five stones in each pit at the start, and who goes first.</p>\n<h3>Learn as you play</h3>\n<p>Switch on <strong>Novice mode</strong> below the board at any point. Both rows are numbered from your left. Read the last few moves and why they mattered. Turn on <strong>Read aloud</strong> to hear the explanations in your device’s voice, or choose <strong>Repeat</strong> to hear the latest one again. Turning novice mode off stops speech immediately. These controls affect only your screen.</p>\n";
 
 // ---- src/games/reversi/ui.js
 /*
@@ -3183,6 +3568,42 @@ GNC.games["seabattle"].howTo = "<p><strong>{game}</strong> is for two players. F
 
 GNC.games["tictactoe"] = GNC.games["tictactoe"] || {};
 GNC.games["tictactoe"].howTo = "<p><strong>{game}</strong> is for two players. Take turns marking a square. Three of your marks in a row, across, down or diagonally, wins.</p>\n<h3>Classic</h3>\n<p>One board of nine squares. If it fills up with no line of three, the game is a draw.</p>\n<h3>Ultimate</h3>\n<ul>\n<li>Nine small boards make up one big board. Win a small board to claim its place on the big one. Claim three places in a row to win the game.</li>\n<li>The square you choose decides where your opponent plays next: mark the top right square of a small board and they must play in the top right board. The board to play in is highlighted.</li>\n<li>If that board is already won or full, they may play in any open board.</li>\n<li>If nobody can line up three boards, whoever claimed more boards wins.</li>\n</ul>\n<h3>Table options</h3>\n<p>Choose Classic or Ultimate, and who goes first. With a keyboard, move with the arrow keys and press Enter to mark a square; press Tab to move between small boards.</p>\n";
+
+// ---- src/games/war/ui.js
+(function () {
+  var C = GNC.cards, el = GNC.el;
+  function describe(rp, event, who, name) {
+    var p = event.public;
+    if (event.type === 'flip') return who + ' flipped the ' + C.nameOf(p.card) + '.';
+    if (event.type !== 'battle') return;
+    return (p.reveals.length > 1 || !p.winner ? 'War! ' : '') +
+      (p.winner ? name(p.winner) + ' won ' + p.won + ' cards.' : 'Neither player has a card left to break the tie.');
+  }
+  function draw(t) {
+    var v = t.v, battle = v.last && v.last.type === 'battle' ? v.last : null;
+    var pairs = battle ? battle.reveals : [], pair = pairs[pairs.length - 1];
+    t.scores(function (id) { return { score: v.counts[id], note: 'cards' }; });
+    var mat = el('div', { class: 'ct-mat' }, v.players.map(function (id, i) {
+      var c = pair ? pair[i] : i === v.first ? v.up : null;
+      var card = C.card(c, c ? C.nameOf(c) : 'Face down');
+      if (battle && battle.winner === id) card.classList.add('ct-won');
+      return el('div', { class: 'ce-spot' }, card, t.name(id));
+    }));
+    return [
+      el('strong', null, v.battles + ' of ' + v.limit + ' battles played'),
+      pairs.length > 1 && el('div', { class: 'ct-detail' }, 'Tied on ' + pairs.slice(0, -1).map(function (p) { return C.rank(p[0]); }).join(', ') + ' · Last pair wins the pile'),
+      mat,
+      v.current && (t.mine ? el('button', { class: 'gn-btn', 'aria-label': 'Flip card', onclick: function () { t.send({ type: 'flip' }); } }, 'Flip card') :
+        el('p', { class: 'gn-gamehelp' }, 'Waiting for ' + t.name(v.current) + ' to flip.')),
+    ];
+  }
+  GNC.games.war = { preview: C.preview(['KS', 'KH'], 10), describe: describe,
+    mount: function (host, api) { return C.table(host, api, draw, describe); } };
+})();
+
+
+GNC.games["war"] = GNC.games["war"] || {};
+GNC.games["war"].howTo = "<p><strong>{game}</strong> is for two players. Each starts with 26 cards face down. The goal is to win the whole pack or hold more cards when the battle limit is reached.</p>\n<h3>Flip one card each</h3>\n<p>Choose <strong>Flip card</strong> on your turn. The higher rank wins both cards. Two is lowest, ace is highest and suits do not matter. Luck decides every flip.</p>\n<h3>War!</h3>\n<p>On a tie, the game puts three more cards from each pile face down, then turns one each face up. A short pile uses its last card face up. Ties repeat until someone wins. The winner shuffles the captured cards onto the bottom of their pile.</p>\n<p>If only one player can continue a tie, that player wins. If both run out together, the game is a draw. A battle includes all its ties. Choose a limit of 30, 100 or 500 battles when setting up the table.</p>\n";
 
 // ---- src/games/wordwright/ui.js
 /*
@@ -4267,6 +4688,7 @@ GNC.games["wordwright"].howTo = "<p><strong>Wordwright</strong> is a crossword g
 
   function computerDialog(g) {
     var level = segmented('pc-level', 'How well should the computer play?', LEVELS, GNC.store.get('level') || 'normal');
+    level.node.hidden = g.id === 'war';
     var count = g.computer.max > 1 ? segmented('pc-count', 'Computer opponents', rivals(g.computer.max), 1) : null;
     var opts = optionsForm(soloOptions(g), {}), theme = themePicker(GNC.store.get('look') || app.lobby.defaultTheme || app.lobby.themes[0].id, 'pc');
     var actionId = GNC.newActionId();
@@ -4533,6 +4955,7 @@ GNC.games["wordwright"].howTo = "<p><strong>Wordwright</strong> is a crossword g
       var formFor = function (x, now) { return optionsForm(bots ? soloOptions(x) : x, now); };
       var opts = formFor(g, t.options.game);
       var level = bots ? segmented('cfg-level', 'Computer plays', LEVELS, t.options.level || 'normal') : null;
+      if (level) level.node.hidden = g.id === 'war';
       var countFor = function (x) { return bots && x.computer.max > 1 ? segmented('cfg-count', 'Computer opponents', rivals(x.computer.max), Math.min(bots, x.computer.max)) : null; };
       var count = countFor(g), countBox = el('div', null, count && count.node);
       var theme = themePicker(t.theme_id, 'cfg');
@@ -4551,6 +4974,7 @@ GNC.games["wordwright"].howTo = "<p><strong>Wordwright</strong> is a crossword g
       } }, bots ? 'Play with these settings' : 'Save changes');
       gameSel.addEventListener('change', function () {
         var ng = app.lobby.catalog.filter(function (x) { return x.id === gameSel.value; })[0];
+        if (level) level.node.hidden = ng.id === 'war';
         var fresh = formFor(ng, {});
         opts.node.replaceWith(fresh.node);
         opts = fresh;
@@ -4799,6 +5223,9 @@ GNC.games["wordwright"].howTo = "<p><strong>Wordwright</strong> is a crossword g
     GNC.call('botTurn', GNC.session.token(), m.id, m.rev).then(function (res) {
       // never faster than a person could follow, and never over the last move's animation
       return GNC.later(Math.max(650 - (Date.now() - asked), showing())).then(function () {
+        var board = app.frame && app.frame.inst;
+        if (app.match && app.match.id === m.id && board && board.waitForCoach) return board.waitForCoach();
+      }).then(function () {
         done();
         if (app.screen !== 'table' || !app.match || app.match.id !== m.id) return;
         if (res.match) setMatch(res.match, res.ok ? 'bot' : 'stale');

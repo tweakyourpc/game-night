@@ -4,39 +4,18 @@
  * project's own drawings (text and SVG paths).
  */
 (function () {
-  var SUITS = { S: 'Spades', H: 'Hearts', C: 'Clubs', D: 'Diamonds' }, ORDER = 'SHCD', RANKS = 'A23456789TJQK';
-  var WORDS = { A: 'Ace', T: 'Ten', J: 'Jack', Q: 'Queen', K: 'King' };
-  var PATHS = {
-    S: 'M50 6C38 26 10 40 10 62c0 13 10 21 21 21 7 0 12-3 15-8-1 9-4 15-10 19h28c-6-4-9-10-10-19 3 5 8 8 15 8 11 0 21-8 21-21C90 40 62 26 50 6z',
-    H: 'M50 92C30 74 8 58 8 35 8 20 19 11 30 11c9 0 16 5 20 13 4-8 11-13 20-13 11 0 22 9 22 24 0 23-22 39-42 57z',
-    C: 'M50 6c-12 0-21 9-21 20 0 6 2 11 6 15-3-1-5-2-8-2C15 39 6 48 6 60s9 20 21 20c8 0 15-4 19-10-1 11-4 19-10 24h28c-6-5-9-13-10-24 4 6 11 10 19 10 12 0 21-8 21-20s-9-21-21-21c-3 0-5 1-8 2 4-4 6-9 6-15C71 15 62 6 50 6z',
-    D: 'M50 5C60 25 72 38 88 50 72 62 60 75 50 95 40 75 28 62 12 50 28 38 40 25 50 5z',
-  };
-  function pip(s) { return '<svg class="ce-s ce-' + s + '" viewBox="0 0 100 100" aria-hidden="true"><path d="' + PATHS[s] + '"/></svg>'; }
-  function rank(c) { return c[0] === 'T' ? '10' : c[0]; }
-  function nameOf(c) { return (WORDS[c[0]] || c[0]) + ' of ' + SUITS[c[1]]; }
-  function face(c, actions) {
-    var tag = actions ? { 2: '+2', Q: 'Skip', A: 'Turn' }[c[0]] : null, wild = c[0] === '8';
-    return '<span class="ce-corner ce-' + c[1] + '">' + rank(c) + pip(c[1]) + '</span>' +
-      (wild ? '<span class="ce-wild">' + pip('S') + pip('H') + pip('D') + pip('C') + '</span>' : 'JQK'.indexOf(c[0]) >= 0 ? '<span class="ce-court ce-' + c[1] + '"><b>' + c[0] + '</b>' + pip(c[1]) + '</span>' : '<span class="ce-mid">' + pip(c[1]) + '</span>') +
-      (tag ? '<span class="ce-tag">' + tag + '</span>' : '');
-  }
+  var cards = GNC.cards, SUITS = cards.suits, ORDER = cards.order, RANKS = cards.ranks;
+  var WORDS = cards.words, nameOf = cards.nameOf, pip = cards.pip;
+  function face(c, actions) { return cards.face(c, actions, true); }
   var CSS = [
     '.ce { --cw: clamp(62px, 17vw, 92px); display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; justify-items: center; }',
     '.ce-foes { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }',
     '.ce-foe { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 6px; max-width: 100%; } .ce-foe > span { max-width: 100%; }',
     '.ce-fan { display: flex; height: 34px; } .ce-fan i { width: 24px; height: 34px; margin-left: -15px; border-radius: 4px; } .ce-fan i:first-child { margin-left: 0; }',
-    '.ce-back, .ce-card.ce-back { background: repeating-linear-gradient(45deg, rgba(255,255,255,.24) 0 2px, transparent 2px 7px), repeating-linear-gradient(-45deg, rgba(255,255,255,.24) 0 2px, transparent 2px 7px), var(--gn-accent); border: 3px solid #fffdf7; box-shadow: 0 1px 3px rgba(0,0,0,.5); box-sizing: border-box; }',
     '.ce-fan .ce-back { border-width: 2px; }',
     '.ce-mat { display: flex; align-items: center; justify-content: center; gap: clamp(14px, 5vw, 40px); padding: 16px 20px; width: min(100%, 620px); box-sizing: border-box; border-radius: var(--gn-radius); background: rgba(0,0,0,.2); }',
-    '.ce-card { position: relative; display: block; width: var(--cw); height: calc(var(--cw) * 1.42); border-radius: calc(var(--cw) * .09); border: 0; padding: 0; background: linear-gradient(170deg, #fffefa, #f1ece0); color: #1c1a18; box-shadow: 0 0 0 1px rgba(0,0,0,.28), 0 3px 6px rgba(0,0,0,.4); font-family: var(--gn-font-ui); flex: none; }',
-    '.ce-s { fill: #1f2326; display: block; } .ce-s.ce-H, .ce-s.ce-D { fill: #c5202b; } .ce-H, .ce-D { color: #c5202b; } .ce-S, .ce-C { color: #1f2326; }',
-    '.ce-corner { position: absolute; left: 6%; top: 4%; display: grid; justify-items: center; font-weight: 700; font-size: calc(var(--cw) * .27); line-height: 1; } .ce-corner .ce-s { width: calc(var(--cw) * .2); }',
-    '.ce-mid { position: absolute; left: 32%; right: 12%; top: 36%; } .ce-mid .ce-s { width: 100%; }',
-    '.ce-court { position: absolute; left: 34%; right: 9%; top: 24%; bottom: 13%; border: 2px solid currentColor; border-radius: 6px; display: grid; place-items: center; align-content: center; background: repeating-linear-gradient(135deg, rgba(214,168,60,.4) 0 3px, transparent 3px 8px); } .ce-court b { font: 700 calc(var(--cw) * .36)/1 var(--gn-font-display); } .ce-court .ce-s { width: 48%; }',
     '.ce-wild { position: absolute; left: 32%; right: 9%; top: 34%; display: grid; grid-template-columns: 1fr 1fr; gap: 6%; }',
     '.ce-tag { position: absolute; right: 5%; top: 4%; font-size: calc(var(--cw) * .14); font-weight: 700; padding: 2px 5px; border-radius: 99px; background: #1f2326; color: #fff; }',
-    '.ce-spot { display: grid; justify-items: center; gap: 6px; font: 600 .85rem/1.2 var(--gn-font-ui); text-align: center; }',
     '.ce-stock { cursor: default; border: 5px solid #fffdf7; } .ce-stock.ce-can { cursor: pointer; box-shadow: 0 0 0 4px var(--gn-highlight), 0 4px 8px rgba(0,0,0,.5); }',
     '.ce-stock.ce-wait { animation: ce-wait .4s ease-in-out infinite alternate; } @keyframes ce-wait { to { transform: translateY(6px) rotate(2deg); } }',
     '.ce-pile { position: relative; width: var(--cw); height: calc(var(--cw) * 1.42); } .ce-pile .ce-card { position: absolute; inset: 0; }',
@@ -47,7 +26,6 @@
     '.ce-slot { flex: 0 1 calc(var(--cw) + 8px); min-width: 0; } .ce-slot:last-child { flex-shrink: 0; flex-basis: var(--cw); }',
     '.ce-slot .ce-card { cursor: pointer; transition: transform .15s; } .ce-slot .ce-ok { transform: translateY(-14px); box-shadow: 0 0 0 3px var(--gn-highlight), 0 6px 10px rgba(0,0,0,.45); }',
     '.ce-slot .ce-ok:hover { transform: translateY(-24px); } .ce-slot .ce-off { filter: brightness(.82); }',
-    '.ce-card:focus-visible { outline: 4px solid var(--gn-focus); outline-offset: 2px; z-index: 6; }',
     '.ce-new { animation: ce-new .45s ease-out both; } @keyframes ce-new { from { transform: translateY(-150px) rotate(8deg); opacity: 0; } }',
     '.ce-no { animation: ce-no .3s; } @keyframes ce-no { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }',
     '.ce-pick { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(0,0,0,.45); } .ce-pick > div { background: var(--gn-surface); color: var(--gn-surface-text); border-radius: var(--gn-radius); padding: 16px; text-align: center; font-family: var(--gn-font-ui); box-shadow: 0 8px 30px rgba(0,0,0,.5); }',

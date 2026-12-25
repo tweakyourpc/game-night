@@ -21,13 +21,8 @@ var GN = typeof GN !== 'undefined' ? GN : {};
 GN.games = GN.games || {};
 
 GN.eights = (function () {
-  var RANKS = 'A23456789TJQK', SUITS = 'SHCD';
-
-  function deck() {
-    var d = [];
-    SUITS.split('').forEach(function (s) { RANKS.split('').forEach(function (r) { d.push(r + s); }); });
-    return d;
-  }
+  var SUITS = 'SHCD';
+  function deck() { return GN.cards.deck(); }
   function points(card) { var r = card[0]; return r === '8' ? 50 : r === 'A' ? 1 : 'TJQK'.indexOf(r) >= 0 ? 10 : Number(r); }
   function total(hand) { return hand.reduce(function (a, c) { return a + points(c); }, 0); }
   function top(s) { return s.pile[s.pile.length - 1]; }

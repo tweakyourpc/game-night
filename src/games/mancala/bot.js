@@ -23,6 +23,9 @@ GN.bots.mancala = {
     };
     var l = { easy: { depth: 1, slack: 15, blunder: 0.2 }, normal: { depth: 3, slack: 2 }, hard: { depth: 10, nodes: 40000 } }[GN.level(ctx.level)];
     l.rng = ctx.rng;
-    return { type: 'sow', pit: GN.search.best(spec, l) };
+    var action = { type: 'sow' };
+    l.report = function (reason, depth) { action.reason = reason; action.depth = depth; };
+    action.pit = GN.search.best(spec, l);
+    return action;
   },
 };

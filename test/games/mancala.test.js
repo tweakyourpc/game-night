@@ -56,3 +56,15 @@ standardChecks({
     }
   },
 });
+
+test('mancala: sole legal pit zero, deliberate search and random Easy choices explain their origin', () => {
+  const s = M.setup(['a', 'b'], 0, 4);
+  const choose = (level, roll) => GN.bots.mancala.choose(s, 'a', { level, rng: () => roll });
+  assert.equal(choose('easy', 0.1).reason, 'random');
+  assert.equal(choose('normal', 0.5).depth, 3);
+  s.pits = [1, 0, 0, 0, 0, 0, 19, 4, 1, 2, 1, 0, 0, 20];
+  const action = choose('hard', 0.5);
+  assert.equal(action.pit, 0);
+  assert.equal(GN.games.mancala.apply(s, 'a', action).ok, true);
+  assert.equal(s.last.reason, 'only');
+});

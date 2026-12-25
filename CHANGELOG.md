@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add Gin Rummy, Go Fish and War with computer opponents, multiplayer tables, replays and printable rules.
+- Add a per-player Mancala novice mode with numbered pits, recent move explanations and optional speech. Fix the computer’s move when only the first pit is playable.
+
 - Add Fleetwood, a private-fleet ocean search game on the classic 10×10 grid with five ships.
 - Allow admins to delete non-playing tables from the lobby while keeping completed match history.
 - Add five games: Chess (full rules, promotion choice, threefold repetition and fifty-move draws), Reversi, Mancala, Sea Battle and Crazy Eights.

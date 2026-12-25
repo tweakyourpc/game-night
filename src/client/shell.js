@@ -385,6 +385,7 @@
 
   function computerDialog(g) {
     var level = segmented('pc-level', 'How well should the computer play?', LEVELS, GNC.store.get('level') || 'normal');
+    level.node.hidden = g.id === 'war';
     var count = g.computer.max > 1 ? segmented('pc-count', 'Computer opponents', rivals(g.computer.max), 1) : null;
     var opts = optionsForm(soloOptions(g), {}), theme = themePicker(GNC.store.get('look') || app.lobby.defaultTheme || app.lobby.themes[0].id, 'pc');
     var actionId = GNC.newActionId();
@@ -651,6 +652,7 @@
       var formFor = function (x, now) { return optionsForm(bots ? soloOptions(x) : x, now); };
       var opts = formFor(g, t.options.game);
       var level = bots ? segmented('cfg-level', 'Computer plays', LEVELS, t.options.level || 'normal') : null;
+      if (level) level.node.hidden = g.id === 'war';
       var countFor = function (x) { return bots && x.computer.max > 1 ? segmented('cfg-count', 'Computer opponents', rivals(x.computer.max), Math.min(bots, x.computer.max)) : null; };
       var count = countFor(g), countBox = el('div', null, count && count.node);
       var theme = themePicker(t.theme_id, 'cfg');
@@ -669,6 +671,7 @@
       } }, bots ? 'Play with these settings' : 'Save changes');
       gameSel.addEventListener('change', function () {
         var ng = app.lobby.catalog.filter(function (x) { return x.id === gameSel.value; })[0];
+        if (level) level.node.hidden = ng.id === 'war';
         var fresh = formFor(ng, {});
         opts.node.replaceWith(fresh.node);
         opts = fresh;
@@ -917,6 +920,9 @@
     GNC.call('botTurn', GNC.session.token(), m.id, m.rev).then(function (res) {
       // never faster than a person could follow, and never over the last move's animation
       return GNC.later(Math.max(650 - (Date.now() - asked), showing())).then(function () {
+        var board = app.frame && app.frame.inst;
+        if (app.match && app.match.id === m.id && board && board.waitForCoach) return board.waitForCoach();
+      }).then(function () {
         done();
         if (app.screen !== 'table' || !app.match || app.match.id !== m.id) return;
         if (res.match) setMatch(res.match, res.ok ? 'bot' : 'stale');
