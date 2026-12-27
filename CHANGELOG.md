@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.0 — 2026-12-26
+
+Fifteen games (up from five), computer opponents for every game except Fleetwood, four themes, spoken Mancala coaching, and a rebuilt lobby. No schema change from 0.1.0 (still schema version 1), so a 0.1.0 installation upgrades in place; Google deployment acceptance remains pending, so this is still a locally verified release candidate, not production-ready.
+
 - Refresh the GitHub hero and README alt text for fifteen games, computer opponents and the current lobby; regenerate the hero from the current game previews.
 - Add Gin Rummy, Go Fish and War with computer opponents, multiplayer tables, replays and printable rules.
 - Add a per-player Mancala novice mode with numbered pits, recent move explanations and optional speech. Fix the computer’s move when only the first pit is playable.

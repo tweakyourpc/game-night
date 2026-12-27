@@ -6,7 +6,7 @@
 - Packaged browser bundle (`dist/apps-script`) opened in headless Chrome. All five games displayed instructions, created and started a table, resisted an injected stale pre-start poll, rendered in Walnut and Slate at 1280px and 390px, and downloaded replay JSON. Wordwright's tap and drag rack sorting and an out-of-turn resignation were exercised in the packaged browser check.
 - Recorder construction failure was injected in the browser. The game and replay export remained available; browser tests also checked poll overlap and discarded results from a stopped poll generation.
 - Five How to Play PDFs were regenerated from each `howto.html` plus the game preview. Each is one US Letter page. The print tool now writes the PDFs directly and reserves the header area for the preview. Every final PDF was rendered and inspected; the Wordwright text matches the rack, resignation, and normal finish rules, and the Fivefold dice preview is readable.
-- `npm run build` emits the Apps Script bundle and `dist/game-night-v0.1.0.zip`. The build compiles scripts, audits source raster files and encoded image payloads, preserves notices, and reopens/scans the ZIP.
+- `npm run build` emits the Apps Script bundle and `dist/game-night-v0.2.0.zip`. The build compiles scripts, audits source raster files and encoded image payloads, preserves notices, and reopens/scans the ZIP.
 - The copied-project fake tests check inherited IDs before setup and distinct sessions after setup. The font and OFL are byte-identical to the supplied project copies; OFL also matches Google Fonts' authoritative bytes.
 
 ## Wordwright computer opponent (2026-10-12)
@@ -42,3 +42,11 @@ Automatic Meet creation, replay-file import UI, WebCodecs export, timed session 
 Run `tools/card-browser-check.mjs` with Node and the local packaged harness URL. An optional second argument names a scratch directory for board captures. The check uses synthetic accounts, keyboard and pointer input, reduced motion and widths of 1280, 390 and 320 pixels. It follows a Gin draw and discard, selects a Go Fish opponent, resolves a War battle, checks the Crazy Eights hand and turns on coaching after a Mancala bonus turn. A controlled speech queue tests move order, repeat, stopping and leaving the table. Audible output depends on device voices.
 
 The server tests in `test/games/cards.test.js` cover hidden hands, game scoring, legal actions, retries, reconnects and public replay snapshots. The Mancala suite also checks the computer’s only legal move and how it reports its choice.
+
+## v0.2.0 release verification (2026-12-26)
+
+- `npm test`: 362/362 pass.
+- `npm run build`: emits `dist/apps-script` headed “Game Night 0.2.0” and audited `dist/game-night-v0.2.0.zip` (the release audit now includes the refreshed GitHub hero in `tools/asset-policy.json`).
+- Packaged bundle (`--bundle dist/apps-script`, with a word list for Wordwright’s computer opponent) in headless Chrome: `tools/browser-checks.mjs` passed for all fifteen games (instructions, starting a table, a stale poll, every theme at two widths, replay download); `tools/bot-browser-check.mjs` passed (computer table, refresh during its turn, committed move, replay); `tools/card-browser-check.mjs` passed for Gin Rummy, Go Fish, War and Mancala coaching at 1280, 390 and 320px, including the speech queue.
+- All fifteen How to Play PDFs regenerated at v0.2.0, including a Fleetwood PDF that was previously missing.
+- Not tested for v0.2.0: a real Google Apps Script deployment (including computer-turn timing there), Safari/Firefox or physical phones, screen readers. Google acceptance remains pending; v0.2.0 is a locally verified release candidate, not production-ready.

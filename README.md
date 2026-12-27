@@ -1,4 +1,4 @@
-# Game Night v0.1.0
+# Game Night v0.2.0
 
 ![Game Night: turn a Google Sheet into your own online game room, play fifteen games with people on separate devices or against the computer, and keep files and replays in Google Drive.](assets/github/game-night-hero.png)
 
@@ -6,7 +6,7 @@ A multiplayer kit you install in your own Google Sheet and bound Apps Script pro
 
 ## Download and install
 
-1. For the latest games, download the [installation ZIP from main](dist/game-night-v0.1.0.zip). For the original release, get **game-night-v0.1.0.zip** from the [v0.1.0 GitHub Release](https://github.com/tweakyourpc/game-night/releases/tag/v0.1.0). Choose the installation ZIP under Assets; GitHub's automatic source-code archives are for development.
+1. Download **game-night-v0.2.0.zip** from the [v0.2.0 GitHub Release](https://github.com/tweakyourpc/game-night/releases/tag/v0.2.0) under Assets (the same ZIP is also in [dist](dist/game-night-v0.2.0.zip) on main). For the original five-game release, get **game-night-v0.1.0.zip** from the [v0.1.0 GitHub Release](https://github.com/tweakyourpc/game-night/releases/tag/v0.1.0). Choose the installation ZIP under Assets; GitHub's automatic source-code archives are for development.
 2. Follow the [browser-only installation guide](docs/install.md). A desktop browser and text editor are enough. No clasp, Node, Python, terminal, or hosted asset service is required. Paste the supplied files into Google's editor; Apps Script does not import this ZIP. **No public spreadsheet template is currently provided.**
 3. Work through the [operator checklist](docs/operator-checklist.md) and [Google acceptance checklist](docs/google-acceptance.md) before regular use. This is a locally verified release candidate, **not production-ready**; real Google deployment testing remains required. See [known limitations](#limits).
 

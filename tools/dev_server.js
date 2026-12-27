@@ -70,7 +70,7 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (req.method === 'GET' && url.pathname === '/whoami') {
     res.writeHead(200, {'Content-Type':'application/json'});
-    return res.end(JSON.stringify({service:'game-night-local-harness',version:'0.1.0',pid:process.pid,startedAt,host:'0.0.0.0',port}));
+    return res.end(JSON.stringify({service:'game-night-local-harness',version:'0.2.0',pid:process.pid,startedAt,host:'0.0.0.0',port}));
   }
   if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/exec')) {
     const boot = JSON.stringify({ ready: true, platform: GN.NAMES.platform, link: GN.util.isId(url.searchParams.get('t') || '') ? url.searchParams.get('t') : '',

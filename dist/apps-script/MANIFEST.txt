@@ -1,7 +1,7 @@
-Game Night 0.1.0
+Game Night 0.2.0
 See ../docs/install.md. Paste these files into a NEW bound Apps Script project.
 
-Code.gs  f8d1accf991c172701faf1f594d44fe10c4ed085101445390fb5c3208ae919d8
+Code.gs  22e8c2cef740033ebfb220894489afc82814358cc93f65e0d5e6623cdcf15fc8
 Index.html  647f05b070af008c36b0c59c4f25eb46d9249c2a41b2674483813cd507bc70a8
 appsscript.json  f671e95def36602b60e506f23f881fca97081250a44502c71f628fcbf27b034c
 asset_wordwright_board_maple.html  f55b6ba71a10fb21ea872d6cb63f54ca723d3ef374a8ded6cfead421b34eda3b

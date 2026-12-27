@@ -6,7 +6,7 @@ We recommend a separate Google account to keep Game Night mail, Drive files, and
 
 Use the same account to create the spreadsheet, authorize setup, deploy, install optional repair triggers, and run manual repairs. Triggers run as their creator, and manual repair runs as the account invoking it; either can send queued email or access Drive. Using one account keeps those operations under the intended identity. Google mail delegation, aliases, and shared mailboxes are outside the kit and must be configured separately if desired. A Google Cloud service account is not required.
 
-1. Download `game-night-v0.1.0.zip` from the [v0.1.0 release](https://github.com/tweakyourpc/game-night/releases/tag/v0.1.0), then extract it. Open its `apps-script` folder and `MANIFEST.txt`. Choose the installation ZIP, not GitHub's automatic source-code archive.
+1. Download `game-night-v0.2.0.zip` from the [v0.2.0 release](https://github.com/tweakyourpc/game-night/releases/tag/v0.2.0), then extract it. Open its `apps-script` folder and `MANIFEST.txt`. Choose the installation ZIP, not GitHub's automatic source-code archive.
 2. Using the Google account you chose to run the installation, create a **blank spreadsheet**, name it Game Night, and select **Extensions → Apps Script**. This creates the required bound project.
 3. Name the script project. Replace all contents of the default `Code.gs` with `apps-script/Code.gs` from the kit.
 4. Beside **Files**, click **+ → HTML**, enter `Index` (without `.html`), and paste all of `Index.html`.

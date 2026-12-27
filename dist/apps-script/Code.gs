@@ -1,4 +1,4 @@
-// Game Night 0.1.0 | MIT | Copyright (c) 2026 Game Night contributors
+// Game Night 0.2.0 | MIT | Copyright (c) 2026 Game Night contributors
 // ---- src/config/names.js
 /**
  * Display names, in one place. Internal ids (game ids, storage keys) never change when
