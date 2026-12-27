@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Refresh the GitHub hero and README alt text for fifteen games, computer opponents and the current lobby; regenerate the hero from the current game previews.
 - Add Gin Rummy, Go Fish and War with computer opponents, multiplayer tables, replays and printable rules.
 - Add a per-player Mancala novice mode with numbered pits, recent move explanations and optional speech. Fix the computer’s move when only the first pit is playable.
 

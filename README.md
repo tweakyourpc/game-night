@@ -1,6 +1,6 @@
 # Game Night v0.1.0
 
-![Game Night: turn a Google Sheet into your own online game room, play five games with people on separate devices, and keep files and replays in Google Drive.](assets/github/game-night-hero.png)
+![Game Night: turn a Google Sheet into your own online game room, play fifteen games with people on separate devices or against the computer, and keep files and replays in Google Drive.](assets/github/game-night-hero.png)
 
 A multiplayer kit you install in your own Google Sheet and bound Apps Script project. Play Wordwright, Chess, Crazy Eights, Gin Rummy, Go Fish, War, Sea Battle, Fleetwood, Four in a Row, Checkers, Reversi, Mancala, Fivefold, Dots and Boxes, and Tic-tac-toe together in your browsers, or play against the computer.
 
